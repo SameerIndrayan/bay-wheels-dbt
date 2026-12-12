@@ -4,6 +4,8 @@ A dbt project on DuckDB that loads the public Bay Wheels bike-share trip files f
 
 ![Streamlit page built from the full 2024 files](docs/img/app_overview.png)
 
+![The Analyses tab section by section, then the Data quality tab](docs/img/tabs.gif)
+
 ## Problem
 
 The monthly Bay Wheels trip files are public, but they are not ready to analyse. Some rides last a few seconds, some last more than a day, a few end before they start, dockless rides have no station id, and rides that cross midnight at the end of a month are published in both monthly files. Anyone who counts trips per station straight from the CSVs gets numbers that are off by an amount they cannot state.
@@ -61,7 +63,7 @@ Star schema: `fct_trips` has one row per clean ride and foreign keys `start_date
 
 ## Results
 
-Produced by `python -m bench.benchmark --src data/raw --out bench/results_2024_full.json` after `python -m extract.download` (files retrieved 2026-12-11). Machine: Darwin arm64, Python 3.12.14, DuckDB 2.0.1. Full output: [bench/results_2024_full.json](bench/results_2024_full.json).
+Produced by `python -m bench.benchmark --src data/raw --repeat 3 --out bench/results_2024_full.json` after `python -m extract.download` (files retrieved 2026-12-11). Machine: Darwin arm64, Python 3.12.14, DuckDB 2.0.1. Full output: [bench/results_2024_full.json](bench/results_2024_full.json). `python -m bench.readme_numbers` checks that every number below that comes from the benchmark is quoted as it is in that file, and the test suite runs it.
 
 | What | 2024, all 12 files |
 |---|---|
@@ -101,27 +103,28 @@ So most quick same-station returns are also under a minute, and 854 of the rides
 
 [docs/dq_report.md](docs/dq_report.md), written by `python -m quality.dq_report`, splits these by source month and shows one real example row per reason. The reject share is 2.3% to 3.0% per file from January to May and 1.0% to 1.3% from June on; most of that drop is under_60_seconds (5,941 rows in May, 2,520 in June).
 
-Run times (seconds, one run each, so treat them as rough). The "before" column is the previous version, where `int_trips_validated` was a view, run again on the same machine on the same day so the two columns can be compared:
+Run times in seconds. The benchmark times every step in 3 rounds, each starting from empty warehouses, and reports the median round; the range is the fastest and the slowest round, so it shows how much one run moves:
 
-| Step | Before (validation a view) | Now (validation incremental) |
+| Step | Median of 3 | Fastest to slowest |
 |---|---|---|
-| Load all 12 files into raw | 4.70 | 4.68 |
-| `dbt build --full-refresh` (models + 120 tests) | 6.50 | 7.94 |
-| Load one new month (December) | 0.61 | 0.59 |
-| `dbt build` incremental, one new month (216,360 trips and 137,242 new station hours inserted) | 5.08 | 4.57 |
-| `dbt build` with no new file (0 rows inserted) | 4.93 | 4.12 |
+| Load all 12 files into raw | 5.37 | 5.08 to 5.58 |
+| `dbt build --full-refresh` (models + 120 tests) | 8.54 | 8.38 to 8.65 |
+| Load one new month (December) | 0.88 | 0.69 to 0.93 |
+| `dbt build` incremental, one new month (216,360 trips and 137,242 new station hours inserted) | 5.00 | 4.99 to 5.03 |
+| `dbt build` with no new file (0 rows inserted) | 4.62 | 4.60 to 4.71 |
+| `int_trips_validated` alone, full refresh | 0.68 | 0.64 to 0.71 |
+| `int_trips_validated` alone, one new month | 0.45 | 0.42 to 0.47 |
 
-Where the incremental build spends its time, summed per model and per test from dbt's `run_results.json` (with 4 threads these can add up to more than the wall time):
+Where each build spends its time, summed per model and per test from dbt's `run_results.json` (medians of the 3 rounds; with 4 threads these can add up to more than the wall time):
 
-| Incremental build, one new month | Before | Now |
-|---|---|---|
-| All models | 4.09 | 2.70 |
-| All 120 tests | 4.18 | 3.15 |
-| `int_trips_validated` alone | 0.05 (a view, its work happened inside the models that read it) | 0.43 |
+| Summed node time | Full refresh | Incremental, one new month | No new file |
+|---|---|---|---|
+| All models | 5.24 | 2.78 | 2.42 |
+| All 120 tests | 3.52 | 3.49 | 3.94 |
 
 The incremental build ends with the same `fct_trips` row count as the full refresh, `fct_station_hour` matches it row for row, and so does `int_trips_validated` (0 of 3,353,269 rows differ on ride id, file, start time, copy number, reject reason and rules failed).
 
-Before this change the validation step was a view, so every model that read it (`fct_trips`, `trip_rejects`, `trip_rule_failures`, `dim_station`) numbered all 3.35 million raw rows again to find duplicate ride ids. Now a new month is validated alone and only its ride ids are looked up in the rows already validated. That cut the model time of an incremental build by a third (4.09 to 2.70 seconds), but the whole build only went from 5.08 to 4.57 seconds, 42% faster than a full refresh instead of 22%. What is left is mostly not the new month: a build with no new file still takes 4.12 seconds, spent on dbt start-up, the 120 tests (which read whole tables) and the marts that are rebuilt as full tables every run. The full refresh got slower (6.50 to 7.94) because the validation result is now written to disk as a 3.35 million row table instead of being a view.
+Adding one month takes 5.00 seconds, 41% less than a full refresh. The new month itself is a small part of that: `int_trips_validated` validates only the new file and looks up only its ride ids in the rows already validated, and a build with no new file at all still takes 4.62 seconds, spent on dbt start-up, the 120 tests (which read whole tables) and the marts that are rebuilt as full tables every run. The tests alone take more node time than the models in both the incremental and the no-op build. The comparison with the older version, where the validation step was a view, is in [CHANGELOG.md](CHANGELOG.md).
 
 Busiest start stations in 2024: Market St at Steuart St (38,807 clean trips started, 1.24% of all station starts), San Francisco Caltrain Station - Townsend St (32,006), Powell St BART North (29,467). Demand is spread out: the top station holds just over 1% of starts.
 
@@ -250,13 +253,18 @@ python -m pytest
 # full 2024 data (about 137 MB of zips)
 python -m extract.download --first 202401 --last 202412 --out data/raw
 python -m pipeline.run --src data/raw --full-refresh
-python -m bench.benchmark --src data/raw
+python -m bench.benchmark --src data/raw --repeat 3 --out bench/results_2024_full.json
+python -m bench.readme_numbers   # every benchmark number in this README still matches the json
 python -m quality.dq_report   # writes docs/dq_report.md from warehouse/bay_wheels.duckdb
 python -m quality.findings    # writes docs/findings.md, --check tells you if it still matches the warehouse
 python -m pipeline.docs       # dbt docs site in warehouse/target_docs, open static_index.html
 
 # the page
 streamlit run app/streamlit_app.py
+
+# screenshots and docs/img/tabs.gif, with the page running on port 8599 (needs pip install playwright and a local Chrome)
+streamlit run app/streamlit_app.py --server.port 8599 --server.headless true &
+python scripts/screenshot.py
 ```
 
 `pipeline.run` writes `warehouse/bay_wheels.duckdb`. To use dbt directly: `cd warehouse && BAY_WHEELS_DB=$PWD/bay_wheels.duckdb dbt build --profiles-dir .`
@@ -270,12 +278,12 @@ streamlit run app/streamlit_app.py
 - Station capacity comes from today's GBFS snapshot, not from 2024. Stations that were moved or resized during the year carry today's values; 27 feed entries without a short code cannot be joined to trips and are dropped.
 - The cleaning thresholds (60 seconds, 24 hours, 2 minutes, the lat/lon box) are judgement calls, set as dbt vars or in one model so they are easy to change. A different threshold changes the reject counts.
 - Timestamps are local Pacific time without a zone, as published. The daylight-saving hour in November is ambiguous and is not corrected.
-- Run times are from a single run on one laptop.
+- Run times are the median of 3 rounds on one laptop; another machine, or the same one under load, gives other numbers.
 - The commute peak flag is per hour and does not know the weekday; join `dim_date.is_weekend` for weekday commutes. Weather is one point in San Francisco, so East Bay and San Jose rides get San Francisco weather.
 - `fct_station_hour` only has hours with at least one trip; an hour with no trips at a station has no row. The running net flow treats those hours as zero, which is exact for a sum but means a chart over every hour has to fill the gaps. Net flow counts trips only, Bay Wheels staff moving bikes by van are not in the files.
 - The shortage rule uses today's GBFS capacity and assumes nothing about how many bikes a station held at midnight, so it only finds hours where a refill was certain. It does not see e-bikes locked beside a full station or docks out of service.
 - A station cohort follows a station code. Codes are renamed and stations moved, so a code change looks like one station leaving and a new one joining; the January cohort is left-censored, it holds every station already open when the files start.
 - The rain lift uses one daily weather point in San Francisco and does not know when in the day it rained; 2 mm that falls at 4 am counts the same as 2 mm at 5 pm. Public holidays are not marked, so 25 December (2,146 trips, dry) sits in the December weekday dry average and makes rain look a little less costly there. The month index compares months inside one year only, with a single year there is no year over year comparison.
-- The page charts rejects, station demand, the net flow heatmap, the cohort triangle and daily trips, and shows the lineage of each mart; a data-quality tab is on the [roadmap](docs/ROADMAP.md). The lineage panel reads the manifest of the last `dbt build` in `warehouse/target` (or `BAY_WHEELS_TARGET`), so after editing a model it shows the old graph until the next build. It shows `ref()` and `source()` edges and relationships tests only; a join written without a test would not show as a dimension. The daily chart marks rain days but does not adjust for season, the rain lift table above does that. The heatmap averages over every day, so a station that drains hard on a few days can still look pale; the circles and the shortage hours in the label come from the per-day running total, not from the average.
+- The page charts rejects, station demand, the net flow heatmap, the cohort triangle and daily trips, and shows the lineage of each mart, with the data-quality checks in their own tab. The lineage panel reads the manifest of the last `dbt build` in `warehouse/target` (or `BAY_WHEELS_TARGET`), so after editing a model it shows the old graph until the next build. It shows `ref()` and `source()` edges and relationships tests only; a join written without a test would not show as a dimension. The daily chart marks rain days but does not adjust for season, the rain lift table above does that. The heatmap averages over every day, so a station that drains hard on a few days can still look pale; the circles and the shortage hours in the label come from the per-day running total, not from the average.
 
 Data: Bay Wheels trip data is provided under the Bay Wheels System Data License Agreement; weather data by Open-Meteo under CC BY 4.0. This project is not affiliated with Lyft or Bay Wheels.
