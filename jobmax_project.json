@@ -1,12 +1,26 @@
 {
   "name": "bay-wheels-dbt",
   "language": "Python",
-  "tech": ["dbt", "DuckDB", "SQL window functions", "ELT data pipelines", "Python", "Plotly"],
-  "targets": ["dbt", "data warehousing", "SQL (window functions)", "ELT data pipelines", "data quality testing", "dimensional modeling", "Python", "Plotly"],
+  "tech": [
+    "dbt",
+    "DuckDB",
+    "SQL window functions",
+    "ELT data pipelines",
+    "Python",
+    "Plotly"
+  ],
+  "targets": [
+    "dbt",
+    "data warehousing",
+    "SQL (window functions)",
+    "ELT data pipelines",
+    "data quality testing",
+    "dimensional modeling",
+    "Python",
+    "Plotly"
+  ],
   "bullets": [
-    "Built an ELT pipeline and dbt project on DuckDB modeling 3.35M public Bay Wheels 2024 trips into a star schema with an incremental fact table and 4 dimensions",
-    "Wrote 47 dbt data quality tests (unique, relationships, impossible-trip, reconciliation); 55,991 rejected rows (1.67%) each get one reason, 0 unexplained",
-    "Ranked station demand with SQL window functions (RANK, SUM OVER, NTILE) and served the results in a Python Streamlit page with Plotly charts and the SQL behind each number"
+    "Built a dbt ELT warehouse on DuckDB for 3.35M Bay Wheels trips; 55,991 rejects (1.67%) by reason, 0 unexplained"
   ],
   "summary": {
     "what": "A dbt project on DuckDB that downloads the public 2024 Bay Wheels trip files, loads them unchanged, cleans them with stated rules and models them into a tested star schema, with a Streamlit and Plotly page on top.",

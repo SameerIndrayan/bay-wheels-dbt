@@ -22,3 +22,5 @@ jobs:
         run: python -m pipeline.run --src data/sample --full-refresh
       - name: benchmark on the committed extract
         run: python -m bench.benchmark --src data/sample
+      - name: data quality report on the committed extract
+        run: python -m quality.dq_report --out dq_report_sample.md && cat dq_report_sample.md

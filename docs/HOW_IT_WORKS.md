@@ -87,6 +87,19 @@ So adding January 2025 only processes January 2025. `unique_key='ride_id'` with 
 - **Singular dbt tests** in `warehouse/tests/`: a SQL query that should return zero rows. If it returns rows, the test fails and those rows are the evidence. Four check that no impossible trip reaches the fact table. `assert_raw_reconciles` checks, per source file, raw rows = fact rows + rejected rows. `assert_station_demand_shares_sum_to_one` checks the window function maths.
 - **pytest** in `tests/`: runs the whole pipeline on `tests/fixtures/mini/`, 22 made-up trips each built to hit one rule, and compares results with answers worked out by hand (for example 0.01 degree of latitude is 1.112 km). It also tests the download manifest, the loader's handling of new columns, the incremental logic on the real extract, and the Streamlit page.
 
+## The data-quality report
+
+`quality/dq_report.py` reads three tables from the finished warehouse and writes [dq_report.md](dq_report.md):
+
+- `raw.load_log`: how many lines each trip file had when it was loaded.
+- `marts.fct_trips` and `marts.trip_rejects`: where each line ended up. Both keep `source_file`, so counts can be lined up per file.
+
+It prints the reconciliation line (raw = fact + rejected + unexplained, where unexplained should be 0), rejected rows per reason as a percent of raw and of all rejects, the same counts per source month, a reason by month grid, and the first real rejected row per reason so anyone can find it in the downloaded file and check the reason by eye.
+
+"Source month" is the file a row came from, not the day the ride started: a ride that starts on 31 May and ends on 1 June is in the June file, and if May also published it, the June copy is the one rejected as a duplicate.
+
+`tests/test_dq_report.py` checks the counts on the 22-row fixture (16 rejects, 3 of them under_60_seconds, so 3 / 22 = 13.636% of raw) and on a small two-month warehouse built by hand inside the test, including a deliberately missing fact row that must show up as 1 unexplained row.
+
 ## The page
 
 `app/streamlit_app.py` reads the marts with DuckDB. Each chart has a "How this number is made" box with the exact SQL and a CSV download of the rows behind it. If the download manifest lists a file that failed, the page says so instead of showing a partial number as complete.
