@@ -18,8 +18,8 @@ ELT, in three steps:
 2. **Load** (`extract/load_raw.py`): copy every file unchanged into the DuckDB `raw` schema. Trip columns stay text, columns are matched by name so a month with a new or reordered column still loads, and a `load_log` table records rows per file. Reruns skip files already loaded.
 3. **Transform** (dbt, `warehouse/`):
    - `staging`: types, names, timestamps parsed; JSON documents unnested into rows.
-   - `intermediate`: `int_trips_validated` gives each row one boolean per cleaning rule and a single `reject_reason`, the first rule it fails in a fixed order. Duplicate ride ids are found with `ROW_NUMBER() OVER (PARTITION BY ride_id ...)`.
-   - `marts`: `fct_trips` (incremental, one source month at a time), `trip_rejects`, `dim_station`, `dim_date`, `dim_rider_type`, `dim_bike_type`, and the first analysis, `mart_station_demand` (RANK, share, running share with `SUM() OVER`, NTILE quartiles).
+   - `intermediate`: `int_trips_validated` gives each row one boolean per cleaning rule, a single `reject_reason` (the first rule it fails in a fixed order) and `rules_failed`, how many rules it fails. Duplicate ride ids are found with `ROW_NUMBER() OVER (PARTITION BY ride_id ...)`.
+   - `marts`: `fct_trips` (incremental, one source month at a time), `trip_rejects`, `trip_rule_failures` (every rule a rejected row fails, one row per row and rule), `dim_station`, `dim_date`, `dim_rider_type`, `dim_bike_type`, and the first analysis, `mart_station_demand` (RANK, share, running share with `SUM() OVER`, NTILE quartiles).
 
 Tests: dbt generic tests (unique, not_null, relationships, accepted_values), singular tests for impossible trips (bad durations, end before start, points outside the Bay Area box, instant round trips), a reconciliation test, and pytest checks against a hand-written fixture whose expected outputs are worked out on paper in [tests/fixtures/README.md](tests/fixtures/README.md).
 
@@ -36,6 +36,7 @@ flowchart LR
     STG --> INT[int_trips_validated<br/>one flag per rule + reject_reason]
     INT --> FCT[fct_trips<br/>incremental]
     INT --> REJ[trip_rejects]
+    INT --> RF[trip_rule_failures]
     STG --> DIMS[dim_station, dim_date,<br/>dim_rider_type, dim_bike_type]
     FCT --> DEM[mart_station_demand]
     DIMS --> DEM
@@ -56,8 +57,8 @@ Produced by `python -m bench.benchmark --src data/raw --out bench/results_2024_f
 | Rows in `fct_trips` | 3,297,278 |
 | Rows rejected | 55,991 (1.67%) |
 | Unexplained rows (raw - fact - rejected) | 0 |
-| dbt tests passing on the full build | 47 of 47 |
-| Mart columns with a description | 64 of 64 |
+| dbt tests passing on the full build | 57 of 57 |
+| Mart columns with a description | 72 of 72 |
 | Dockless starts kept (no station id, flagged not rejected) | 163,140 |
 
 Rejected rows by reason (first failing rule):
@@ -73,19 +74,32 @@ Rejected rows by reason (first failing rule):
 | outside_bay_area | 2 | <0.001 |
 | unknown_bike_type | 1 | <0.001 |
 
+The table above counts each row once, under the first rule it fails. Many rows fail more than one: 32,230 of the 55,991 rejected rows break two or more rules (88,224 rule failures in all). `trip_rule_failures` has one row per row and rule, so the overlap can be counted:
+
+| Rule | Rows breaking it | Counted as first reason | Hidden by an earlier rule |
+|---|---|---|---|
+| under_60_seconds | 44,133 | 44,133 | 0 |
+| same_station_under_2_min | 42,244 | 10,878 | 31,366 |
+| over_24_hours | 893 | 891 | 2 |
+| missing_end_location | 859 | 3 | 856 |
+| unknown_bike_type | 8 | 1 | 7 |
+| outside_bay_area | 4 | 2 | 2 |
+
+So most quick same-station returns are also under a minute, and 854 of the rides over 24 hours also have no end location, which fits bikes that were never docked rather than long rides. duplicate_ride_id (44) and end_before_start (39) have no rows hidden by an earlier rule.
+
 [docs/dq_report.md](docs/dq_report.md), written by `python -m quality.dq_report`, splits these by source month and shows one real example row per reason. The reject share is 2.3% to 3.0% per file from January to May and 1.0% to 1.3% from June on; most of that drop is under_60_seconds (5,941 rows in May, 2,520 in June).
 
 Run times (seconds, one run each, so treat them as rough):
 
 | Step | Seconds |
 |---|---|
-| Load all 12 files into raw | 5.21 |
-| `dbt build --full-refresh` (models + 47 tests) | 4.91 |
-| Load one new month (December) | 0.64 |
-| `dbt build` incremental, one new month (216,360 rows inserted) | 3.46 |
-| `dbt build` with no new file (0 rows inserted) | 3.36 |
+| Load all 12 files into raw | 5.00 |
+| `dbt build --full-refresh` (models + 57 tests) | 5.22 |
+| Load one new month (December) | 0.61 |
+| `dbt build` incremental, one new month (216,360 rows inserted) | 3.82 |
+| `dbt build` with no new file (0 rows inserted) | 3.76 |
 
-The incremental build ends with the same row count as the full refresh. It is only about 30% faster here because the validation view still reads all raw rows to find duplicate ride ids, and because most of the time is dbt start-up and tests. Making that step incremental is on the [roadmap](docs/ROADMAP.md).
+The incremental build ends with the same row count as the full refresh. It is only about 27% faster here because the validation view still reads all raw rows to find duplicate ride ids, and because most of the time is dbt start-up and tests. Making that step incremental is on the [roadmap](docs/ROADMAP.md).
 
 Busiest start stations in 2024: Market St at Steuart St (38,807 clean trips started, 1.24% of all station starts), San Francisco Caltrain Station - Townsend St (32,006), Powell St BART North (29,467). Demand is spread out: the top station holds just over 1% of starts.
 
