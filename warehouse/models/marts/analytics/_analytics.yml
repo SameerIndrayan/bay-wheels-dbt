@@ -1,0 +1,33 @@
+version: 2
+
+models:
+  - name: mart_station_demand
+    description: >
+      one row per station with trips started and ended in fct_trips, the demand rank (RANK), each
+      station's share of all station starts, the running share down the ranking (SUM OVER) and a quartile (NTILE).
+      dockless starts are not counted because they have no station.
+    columns:
+      - name: station_code
+        description: station short code
+        tests: [unique, not_null]
+      - name: station_name
+        description: station name from dim_station
+      - name: capacity
+        description: docks today from the gbfs snapshot
+      - name: trips_started
+        description: clean trips that started here
+        tests: [not_null]
+      - name: trips_ended
+        description: clean trips that ended here
+        tests: [not_null]
+      - name: net_bikes_gained
+        description: trips_ended minus trips_started over the whole period, negative means bikes drained away
+      - name: demand_rank
+        description: rank by trips_started, 1 is busiest, ties share a rank
+        tests: [not_null]
+      - name: share_of_starts
+        description: trips_started divided by all station starts
+      - name: cumulative_share
+        description: running share of starts from rank 1 down to this station, reaches 1 at the last station
+      - name: demand_quartile
+        description: 1 is the busiest quarter of stations, 4 the quietest

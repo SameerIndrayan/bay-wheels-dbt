@@ -75,3 +75,17 @@ def test_weather_arrays_unnest_side_by_side(mini):
 def test_dim_date_covers_2024(mini):
     assert mini.q("select count(*), min(date_day)::varchar, max(date_day)::varchar from marts.dim_date") == [(366, "2024-01-01", "2024-12-31")]
     assert mini.q("select day_name, is_weekend from marts.dim_date where date_day = '2024-01-06'") == [("Saturday", True)]
+
+
+def test_station_demand_window_functions(mini):
+    got = mini.q("""select station_code, trips_started, trips_ended, net_bikes_gained, demand_rank,
+                    round(share_of_starts, 4), round(cumulative_share, 4), demand_quartile
+                    from marts.mart_station_demand order by demand_rank, station_code""")
+    # starts: ts-a has c1 c4 c5, ts-b has c2, ts-old has c6, c3 is dockless so 5 station starts in all
+    # ends: ts-a has c2 c3 c5, ts-b has c1 c6, c4 ended dockless
+    assert got == [
+        ("TS-A", 3, 3, 0, 1, 0.6, 0.6, 1),
+        ("TS-B", 1, 2, 1, 2, 0.2, 0.8, 2),
+        ("TS-OLD", 1, 0, -1, 2, 0.2, 1.0, 3),
+        ("TS-C", 0, 0, 0, 4, 0.0, 1.0, 4),
+    ]
