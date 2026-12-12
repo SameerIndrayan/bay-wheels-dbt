@@ -12,9 +12,10 @@ import streamlit as st
 REPO = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO))  # streamlit runs this file as a script, make the repo importable
 
-from app import metrics  # noqa: E402
+from app import lineage, metrics  # noqa: E402
 
 DB = os.environ.get("BAY_WHEELS_DB", str(REPO / "warehouse" / "bay_wheels.duckdb"))
+TARGET = Path(os.environ.get("BAY_WHEELS_TARGET", str(REPO / "warehouse" / "target")))  # where dbt wrote manifest.json and run_results.json
 BLUE = "#257de0"  # one series per chart, one hue
 
 st.set_page_config(page_title="Bay Wheels warehouse", layout="wide")
@@ -41,7 +42,7 @@ def explain(m: metrics.Metric, note: str):
 
 files = metrics.run(DB, "loaded_files")
 recon = metrics.run(DB, "row_reconciliation").frame.iloc[0]
-tests = metrics.dbt_test_results(REPO / "warehouse" / "target")
+tests = metrics.dbt_test_results(TARGET)
 raw, fct, rej = int(recon.raw_rows), int(recon.fct_rows), int(recon.rejected_rows)
 
 st.write(f"Input: {len(files.frame)} trip file(s), {metrics.source_kind(list(files.frame.source_file))}.")
@@ -178,6 +179,28 @@ else:
                "28-day average is AVG() OVER (ORDER BY day ROWS BETWEEN 27 PRECEDING AND CURRENT ROW) over 28 calendar days. "
                f"It stays empty until the window is full, {full} of {len(day)} days have one. Rain is one Open-Meteo point "
                "in San Francisco; mart_rain_lift compares rain days with dry days of the same month and weekday type.")
+
+st.subheader("Lineage of a mart")
+st.write("Where a table's rows come from, read from the manifest dbt writes on every build: raw tables the loader fills, "
+         "staging views, intermediate models and the marts. Dashed boxes are the dimensions a fact joins to, taken from its "
+         "relationships tests.")
+man = lineage.load(TARGET / "manifest.json")
+if man is None:
+    st.info(f"No dbt manifest at {TARGET / 'manifest.json'}. Run python -m pipeline.run to build the warehouse and write it.")
+else:
+    names = lineage.marts(man)
+    pick = st.selectbox("Mart", names, index=names.index("fct_trips") if "fct_trips" in names else 0, key="lineage_mart")
+    layers = lineage.by_layer(man, pick)
+    st.markdown(" → ".join(f"**{lay}**: {', '.join(n)}" for lay, n in layers.items()))
+    st.graphviz_chart(lineage.dot(man, pick), width="stretch")
+    st.dataframe(lineage.node_table(man, pick), hide_index=True,
+                 column_config={"tests": st.column_config.NumberColumn("dbt tests", help="tests attached to the model in the manifest")})
+    dims = lineage.joined_dimensions(man, pick)
+    if dims:
+        st.write("Joins checked by relationships tests: " + "; ".join(f"{d['column']} → {d['dimension']}.{d['key']}" for d in dims))
+    st.caption(f"dbt {man['metadata'].get('dbt_version', '?')}, manifest written {man['metadata'].get('generated_at', '?')}. "
+               "A model in the intermediate folder can sit after a mart in the chain when it reads one, like "
+               "int_station_hourly_flows reading fct_trips.")
 
 with st.expander("Loaded files"):
     st.dataframe(files.frame, hide_index=True)

@@ -158,3 +158,44 @@ def test_page_on_full_warehouse(monkeypatch):
     assert coh.y[0] == "2024-01 (554)" and len(coh.x) == 12  # every station open in january, 12 months
     daily, avg, rain = _chart(at, "trips per day").data
     assert len(daily.x) == 366 and len(rain.x) == 58  # leap year, 58 days over 2 mm
+    # lineage reads warehouse/target, written by the same full build
+    assert at.selectbox(key="lineage_mart").value == "fct_trips"
+    assert '"int_trips_validated" -> "fct_trips";' in _dot(at)
+
+
+def _dot(at):
+    # graphviz charts come back as unknown elements too, the dot text sits in proto.spec
+    charts = at.get("graphviz_chart")
+    return charts[0].proto.spec if charts else None
+
+
+def test_lineage_panel_on_mini_build(mini, monkeypatch):
+    # the mini build wrote its manifest next to its duckdb file
+    monkeypatch.setenv("BAY_WHEELS_DB", str(mini.path))
+    monkeypatch.setenv("BAY_WHEELS_TARGET", str(mini.path.parent / "target"))
+    at = AppTest.from_file(APP, default_timeout=60).run()
+    assert not at.exception
+    box = at.selectbox(key="lineage_mart")
+    assert box.value == "fct_trips" and len(box.options) == 17
+    assert any(md.value == "**raw**: raw.trips → **staging**: stg_trips → **intermediate**: int_trips_validated → **marts**: fct_trips"
+               for md in at.markdown)
+    dot = _dot(at)
+    assert '"raw.trips" -> "stg_trips";' in dot and '"int_trips_validated" -> "fct_trips";' in dot
+    assert '"fct_trips" -> "dim_bike_type" [style=dashed' in dot  # dimensions hang off the fact
+    tiles = {m.label: m.value for m in at.metric}
+    assert tiles["dbt tests passing"].split(" / ")[0] == tiles["dbt tests passing"].split(" / ")[1]  # same target folder
+    box.set_value("mart_station_cohort_retention").run()
+    assert not at.exception
+    assert any(md.value.endswith("**marts**: fct_trips, mart_station_month_activity, mart_station_cohort_retention")
+               for md in at.markdown)
+    assert '"mart_station_month_activity" -> "mart_station_cohort_retention";' in _dot(at)
+
+
+def test_lineage_panel_without_manifest(mini, tmp_path, monkeypatch):
+    monkeypatch.setenv("BAY_WHEELS_DB", str(mini.path))
+    monkeypatch.setenv("BAY_WHEELS_TARGET", str(tmp_path))
+    at = AppTest.from_file(APP, default_timeout=60).run()
+    assert not at.exception
+    assert any("No dbt manifest" in i.value for i in at.info)
+    tiles = {m.label: m.value for m in at.metric}
+    assert tiles["dbt tests passing"] == "not run"

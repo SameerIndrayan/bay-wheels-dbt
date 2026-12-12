@@ -143,3 +143,7 @@ Rain lift per month and weekday type (rain days over 2 mm against dry days at 0 
 Over the series, the 3 rain days have 2 trips and the dry days of their own cells would predict 2 + 2 + 2 = 6, so the within-cell lift is 2 / 6 - 1 = -0.6667. The plain year-wide comparison (2 / 3 against 68 / 34) gives the same -0.6667 here because the series has no season; on the real data the two differ. All of it is asserted in `tests/test_seasonality.py`.
 
 None of these rows are mixed into the real data or the reported results.
+
+## manifest
+
+`manifest/manifest.json` is a hand-written cut of a dbt manifest with only the fields `app/lineage.py` reads (`resource_type`, `name`, `fqn`, `depends_on.nodes`, `test_metadata`, `attached_node`, `config.materialized`, `schema`). It has two raw sources, two staging views, `int_trips_validated`, `fct_trips`, `dim_station`, `dim_rider_type` (from the `rider_types` seed), `mart_station_demand` and four tests. Walking the parents of `fct_trips` by hand gives `raw.trips -> stg_trips -> int_trips_validated -> fct_trips`; `stg_stations` and the seed are not upstream of it. Its two relationships tests point at `dim_station` and `dim_rider_type`, and the unique test on `ride_id` is not a join, so `fct_trips` has three tests and two joined dimensions.
