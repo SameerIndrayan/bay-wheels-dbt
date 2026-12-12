@@ -2,7 +2,7 @@
 
 Done in the first session (foundation): download script with manifest, committed 1-in-50 extract, raw loader, dbt staging, validation with reject reasons, star schema with incremental `fct_trips`, station demand mart, dbt and pytest tests, benchmark, thin Streamlit page, CI.
 
-Done since: data-quality report (`quality/dq_report.py`, `docs/dq_report.md`); per-rule failure counts (`trip_rule_failures`) next to the first-reason counts; `dim_time_of_day` and `dim_weather_day` with relationship tests from the fact; `int_station_hourly_flows` and incremental `fct_station_hour`; the rebalancing shortage marts with the running net flow check; the station cohort marts with the cohort triangle; the seasonality marts with the 28-day moving average and the rain lift; incremental `int_trips_validated`; `docs/findings.md` written by `quality/findings.py`; the net flow heatmap on the page.
+Done since: data-quality report (`quality/dq_report.py`, `docs/dq_report.md`); per-rule failure counts (`trip_rule_failures`) next to the first-reason counts; `dim_time_of_day` and `dim_weather_day` with relationship tests from the fact; `int_station_hourly_flows` and incremental `fct_station_hour`; the rebalancing shortage marts with the running net flow check; the station cohort marts with the cohort triangle; the seasonality marts with the 28-day moving average and the rain lift; incremental `int_trips_validated`; `docs/findings.md` written by `quality/findings.py`; the net flow heatmap on the page; the cohort triangle and daily trips chart on the page.
 
 Next, one pull request each, in this order:
 
@@ -13,7 +13,7 @@ Next, one pull request each, in this order:
 5. ~~Seasonality mart: 28-day moving average, month index, rain vs dry day lift within month and weekday type.~~ Done.
 6. ~~Make the validation step incremental so a new month does not rescan all raw rows; measure again.~~ Done.
 7. ~~`docs/findings.md` with one finding per analysis, numbers from the full 2024 run.~~ Done.
-8. Streamlit: ~~net-flow heatmap with shortage stations marked~~ (done), cohort triangle, seasonality chart.
+8. ~~Streamlit: net-flow heatmap with shortage stations marked, cohort triangle, seasonality chart.~~ Done.
 9. Streamlit: lineage panel per mart read from dbt `manifest.json`.
 10. Streamlit: data-quality tab and an "explain this number" panel with row counts.
 11. dbt docs site and its lineage graph screenshot.

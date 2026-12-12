@@ -52,6 +52,8 @@ flowchart LR
     DEM --> APP
     FSH --> APP
     SHORT --> APP
+    COH --> APP
+    SEA --> APP
 ```
 
 Star schema: `fct_trips` has one row per clean ride and foreign keys `start_date -> dim_date` and `dim_weather_day`, `start_hour -> dim_time_of_day`, `start_station_code` and `end_station_code -> dim_station`, `rider_type -> dim_rider_type`, `bike_type -> dim_bike_type`. Every key is checked with a dbt `relationships` test. `fct_station_hour` is a second fact at a coarser grain, one row per station and clock hour, with `station_code -> dim_station`, `flow_date -> dim_date` and `hour_of_day -> dim_time_of_day`.
@@ -166,6 +168,10 @@ Station cohorts, from `mart_station_cohort_retention`: the trip files have no ri
 
 "Not yet" means the month is after December 2024, so there is no row; 0% means the month is in the data and no station of the cohort had a trip. The January cohort stays almost whole all year (534 of 554 still active in December, 96.39%), and its member share rises from 74.99% to 79.87% in December. The small later cohorts are a mix of real new stations, event stations and recodes: the August cohort is the Outside Lands festival station and the Emeryville Depot, gone after one month; one of the October stations is the Hardly Strictly Bluegrass festival station; and the April and May cohorts (for example West Crissy Field, Junipero Serra Blvd at Ocean Ave, Great Highway at Judah St) start with mostly casual rides, 28.27% and 31.18% members, and reach 42.11% and 51.05% three months later. Some "new" codes are the same dock renamed, for example `Sf-Z17` until June and `SF-Z17` from July, both Alemany Blvd at Ocean Ave, so a cohort here counts station codes, not physical docks. 17 of the 6,710 station months come after at least one quiet month.
 
+The page draws the same triangle as a heatmap, with a switch between the share of stations active and the member share of their rides. The February cohort drops to 67% (2 of 3 stations) from month 3 to 7, is whole again in months 8 and 9 and back to 67% in month 10; the March cohort is at 50% (1 of 2) in its months 8 and 9.
+
+![Station cohort triangle on the full 2024 warehouse](docs/img/cohort_triangle.png)
+
 Seasonality and rain, from `mart_daily_trips` and `mart_rain_lift`. The month index is a month's mean daily trips over the mean for the whole year (9,009.0 a day, 3,297,278 clean trips over 366 days); it reads 0.67 in January and climbs to 1.34 in October before falling to 0.96 in November and 0.77 in December:
 
 | Month | Jan | Feb | Mar | Apr | May | Jun | Jul | Aug | Sep | Oct | Nov | Dec |
@@ -173,7 +179,9 @@ Seasonality and rain, from `mart_daily_trips` and `mart_rain_lift`. The month in
 | Mean daily trips | 5,997 | 6,944 | 7,895 | 8,768 | 9,339 | 9,982 | 9,933 | 10,476 | 11,040 | 12,074 | 8,624 | 6,979 |
 | Month index | 0.666 | 0.771 | 0.876 | 0.973 | 1.037 | 1.108 | 1.103 | 1.163 | 1.225 | 1.340 | 0.957 | 0.775 |
 
-The 28-day moving average is lowest on 28 January (5,889 a day, its first full window) and highest on 24 October (12,218).
+The 28-day moving average is lowest on 28 January (5,889 a day, its first full window) and highest on 24 October (12,218). The page plots trips per day with the 28-day average over it and the 58 rain days marked on the daily line; the average line starts on 28 January, the first day with a full window.
+
+![Daily trips, 28-day average and rain days on the full 2024 warehouse](docs/img/daily_trips.png)
 
 Rain days (over 2 mm) average 5,284 trips and dry days (0 mm) 9,883, so a plain comparison says rain costs 46.5% of the day's rides. But 53 of the 58 rain days fall in January to March, November and December, the quiet months. Comparing each rain day only with dry days of the same month and weekday type, and weighting each month and day type by its rain days, rain days have 37.4% fewer trips than dry days. So roughly 9 of the 46.5 points in the plain gap are season, not rain. All 58 rain days have dry days to compare with, in 14 month and day type cells, and the lift is negative in all 14:
 
@@ -242,6 +250,6 @@ streamlit run app/streamlit_app.py
 - The shortage rule uses today's GBFS capacity and assumes nothing about how many bikes a station held at midnight, so it only finds hours where a refill was certain. It does not see e-bikes locked beside a full station or docks out of service.
 - A station cohort follows a station code. Codes are renamed and stations moved, so a code change looks like one station leaving and a new one joining; the January cohort is left-censored, it holds every station already open when the files start.
 - The rain lift uses one daily weather point in San Francisco and does not know when in the day it rained; 2 mm that falls at 4 am counts the same as 2 mm at 5 pm. Public holidays are not marked, so 25 December (2,146 trips, dry) sits in the December weekday dry average and makes rain look a little less costly there. The month index compares months inside one year only, with a single year there is no year over year comparison.
-- The page charts rejects, station demand and the net flow heatmap; the cohort triangle and seasonality charts are on the [roadmap](docs/ROADMAP.md). The heatmap averages over every day, so a station that drains hard on a few days can still look pale; the circles and the shortage hours in the label come from the per-day running total, not from the average.
+- The page charts rejects, station demand, the net flow heatmap, the cohort triangle and daily trips; the lineage panel and a data-quality tab are on the [roadmap](docs/ROADMAP.md). The daily chart marks rain days but does not adjust for season, the rain lift table above does that. The heatmap averages over every day, so a station that drains hard on a few days can still look pale; the circles and the shortage hours in the label come from the per-day running total, not from the average.
 
 Data: Bay Wheels trip data is provided under the Bay Wheels System Data License Agreement; weather data by Open-Meteo under CC BY 4.0. This project is not affiliated with Lyft or Bay Wheels.
