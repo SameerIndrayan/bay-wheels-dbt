@@ -89,3 +89,34 @@ def test_station_demand_window_functions(mini):
         ("TS-OLD", 1, 0, -1, 2, 0.2, 1.0, 3),
         ("TS-C", 0, 0, 0, 4, 0.0, 1.0, 4),
     ]
+
+
+def test_rule_failures_count_p1_under_both_rules(mini):
+    got = mini.q("""select failed_rule, reject_reason, is_first_reason, rules_failed
+                    from marts.trip_rule_failures where ride_id = 'P1' order by rule_order""")
+    # p1 is 30 s long and starts in new york, under_60_seconds is checked before outside_bay_area
+    assert got == [("under_60_seconds", "under_60_seconds", True, 2), ("outside_bay_area", "under_60_seconds", False, 2)]
+
+
+def test_rule_failures_per_rule_hand_count(mini):
+    got = dict(mini.q("select failed_rule, count(*) from marts.trip_rule_failures group by 1"))
+    # same as the first reason counts except outside_bay_area picks up p1 on top of o1 and o2
+    assert got == {
+        "duplicate_ride_id": 1, "missing_ride_id": 1, "missing_timestamp": 2, "end_before_start": 1,
+        "over_24_hours": 1, "under_60_seconds": 3, "missing_start_location": 1, "missing_end_location": 1,
+        "outside_bay_area": 3, "same_station_under_2_min": 1, "unknown_rider_type": 1, "unknown_bike_type": 1,
+    }
+    # 16 rejected lines, p1 breaks two rules so 17 rows
+    assert mini.q("select count(*), count(*) filter (where is_first_reason) from marts.trip_rule_failures") == [(17, 16)]
+
+
+def test_null_flags_are_not_counted_as_failures(mini):
+    # n1 has no start point so the bay area check is null, it must not count as outside_bay_area
+    assert mini.q("select failed_rule from marts.trip_rule_failures where ride_id = 'N1'") == [("missing_start_location",)]
+    # t1 has no end time so the duration rules are null too
+    assert mini.q("select failed_rule from marts.trip_rule_failures where ride_id = 'T1'") == [("missing_timestamp",)]
+
+
+def test_clean_rows_break_no_rule(mini):
+    assert mini.q("select count(*) from intermediate.int_trips_validated where reject_reason is null and rules_failed > 0") == [(0,)]
+    assert mini.q("select count(*) from intermediate.int_trips_validated where reject_reason is not null and rules_failed = 0") == [(0,)]

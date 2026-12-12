@@ -44,6 +44,8 @@ select
         when fails_unknown_rider_type                 then 'unknown_rider_type'
         when fails_unknown_bike_type                  then 'unknown_bike_type'
     end as reject_reason,
+    -- how many rules the row breaks, a null flag counts as not broken same as in the case above
+    {% for r in reject_rules() %}coalesce(fails_{{ r }}, false)::int{{ ' + ' if not loop.last }}{% endfor %} as rules_failed,
     start_station_code is null as is_dockless_start,
     end_station_code is null   as is_dockless_end
 from flags

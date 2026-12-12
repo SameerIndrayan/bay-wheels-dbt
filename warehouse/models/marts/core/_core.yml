@@ -96,6 +96,41 @@ models:
       - name: bike_type
         description: rideable_type as published
 
+  - name: trip_rule_failures
+    description: >
+      every cleaning rule each rejected line breaks, one row per line and rule. a line that is too short and
+      outside the bay area is two rows here but one row in trip_rejects. rows with is_first_reason add up to trip_rejects.
+    columns:
+      - name: ride_id
+        description: ride id as published, null for missing_ride_id lines
+      - name: source_file
+        description: trip file the line came from
+        tests: [not_null]
+      - name: source_month
+        description: month of the source file
+        tests: [not_null]
+      - name: failed_rule
+        description: one rule the line breaks
+        tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: [missing_ride_id, duplicate_ride_id, missing_timestamp, end_before_start, over_24_hours,
+                         under_60_seconds, missing_start_location, missing_end_location, outside_bay_area,
+                         same_station_under_2_min, unknown_rider_type, unknown_bike_type]
+      - name: rule_order
+        description: position of failed_rule in the check order, 1 to 12
+        tests: [not_null]
+      - name: reject_reason
+        description: the first rule the line breaks, the one trip_rejects counts it under
+        tests: [not_null]
+      - name: is_first_reason
+        description: true when failed_rule is the reject_reason
+        tests: [not_null]
+      - name: rules_failed
+        description: how many rules the line breaks in all, 1 when there is no overlap
+        tests: [not_null]
+
   - name: dim_station
     description: one row per station code, from the gbfs snapshot plus retired codes still seen in 2024 trips
     columns:
