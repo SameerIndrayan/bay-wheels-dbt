@@ -210,6 +210,19 @@ It prints the reconciliation line (raw = fact + rejected + unexplained, where un
 
 `tests/test_dq_report.py` checks the counts on the 22-row fixture (16 rejects, 3 of them under_60_seconds, so 3 / 22 = 13.636% of raw) and on a small two-month warehouse built by hand inside the test, including a deliberately missing fact row that must show up as 1 unexplained row. For the every-rule view it checks that fixture row P1 (30 seconds long, starting in New York) is counted under both under_60_seconds and outside_bay_area: 17 rule rows from 16 rejected rows, outside_bay_area 3 instead of 2.
 
+## The findings file
+
+`quality/findings.py` writes [findings.md](findings.md), one short finding for each of the four analyses. Every number in it comes from a named SQL query in the `QUERIES` dict of that file, and the file prints each query under the finding that uses it, so a reader can see exactly which mart and which columns a number came from. Two flags make that checkable:
+
+- `python -m quality.findings --query rain_matched` runs one query and prints its rows, so one number can be checked without reading the rest.
+- `python -m quality.findings --check` builds the text again from the warehouse and exits with 1 if it differs from the committed file, so a number edited by hand or left over from an older build shows up.
+
+Some numbers are worked out from two query results rather than read straight from one row. The "points of the plain gap that are season" in the rain finding is the matched lift minus the plain lift (-37.4 minus -46.5 is 9.1 points). The share of shortage hours one station holds is its shortage hours over the total (130 of 683 is 19.0%). Both are done in `render`, next to the sentence that prints them.
+
+The rain lift inside month and weekday type pools the cells by weighting each cell with its rain days: the sum of rain days times the rain-day mean over the sum of rain days times the dry-day mean, minus 1. That is the same as asking "if each rain day had been a dry day of its own month and day type, how many trips would it have had", and comparing the totals.
+
+`tests/test_findings.py` runs the queries on the shortage, cohort and seasonality fixtures and on the 22-row mini fixture and compares them with the hand tables in `tests/fixtures/README.md` (for example the mini fixture has 5 station starts, 3 of them at TS-A, so the busiest station holds 60%). It also checks that every query is printed in the file and that `--check` fails after a number is changed by hand.
+
 ## The page
 
 `app/streamlit_app.py` reads the marts with DuckDB. Each chart has a "How this number is made" box with the exact SQL and a CSV download of the rows behind it. If the download manifest lists a file that failed, the page says so instead of showing a partial number as complete.

@@ -190,6 +190,8 @@ Rain days (over 2 mm) average 5,284 trips and dry days (0 mm) 9,883, so a plain 
 
 Rain hurts weekends more than weekdays: -46.6% on the 21 weekend rain days against -32.6% on the 37 weekday rain days, which fits commuters riding anyway and leisure rides being dropped. Many cells hold one to four rain days, so single cells are noisy (the one October rain day lost only 2.7%); the weighted total is the number to quote.
 
+[docs/findings.md](docs/findings.md), written by `python -m quality.findings`, has one short finding per analysis with the query behind every number, so each one can be rerun with `python -m quality.findings --query <name>`.
+
 One finding from the cleaning: the 44 duplicate ride ids are rides that cross midnight on the last day of a month. They appear in both monthly files, once with milliseconds and once without, so counting the files naively double counts them.
 
 The same benchmark on the committed 1-in-50 extract (`--src data/sample`, used by CI) is in [bench/results_sample.json](bench/results_sample.json): 11,892 raw rows, 11,706 kept, 186 rejected, 0 unexplained.
@@ -211,6 +213,7 @@ python -m extract.download --first 202401 --last 202412 --out data/raw
 python -m pipeline.run --src data/raw --full-refresh
 python -m bench.benchmark --src data/raw
 python -m quality.dq_report   # writes docs/dq_report.md from warehouse/bay_wheels.duckdb
+python -m quality.findings    # writes docs/findings.md, --check tells you if it still matches the warehouse
 
 # the page
 streamlit run app/streamlit_app.py
