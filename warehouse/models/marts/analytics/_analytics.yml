@@ -175,3 +175,74 @@ models:
         description: member_rides divided by rides, null when no station of the cohort was active
       - name: first_month_member_share
         description: member_share at months_since_first 0, so member_share minus this is how the mix moved
+
+  - name: mart_daily_trips
+    description: >
+      one row per calendar day from the first to the last day with a clean trip in fct_trips, days with no trip are
+      kept with 0 so the moving average frame (ROWS BETWEEN 27 PRECEDING AND CURRENT ROW) always spans 28 calendar
+      days. trips are counted on the day they started. month_index is the month's mean daily trips over the yearly
+      mean daily trips, so it shows the season without any weather adjustment.
+    columns:
+      - name: date_day
+        description: calendar day, the grain
+        tests: [unique, not_null]
+      - name: month_start
+        description: first day of the month
+        tests: [not_null]
+      - name: iso_day_of_week
+        description: 1 monday to 7 sunday
+      - name: day_type
+        description: weekday or weekend, saturday and sunday are weekend, public holidays are not marked
+        tests:
+          - accepted_values:
+              arguments: {values: ['weekday', 'weekend']}
+      - name: trips
+        description: clean trips that started on this day, 0 when none
+        tests: [not_null]
+      - name: member_trips
+        description: trips by members
+      - name: precipitation_mm
+        description: open-meteo daily precipitation for san francisco, null when there is no reading
+      - name: weather_type
+        description: dry, light or rain from dim_weather_day, null when there is no reading
+      - name: ma28_days
+        description: days in the moving average window, 28 from the 28th day on
+        tests: [not_null]
+      - name: trips_ma28
+        description: mean daily trips over this day and the 27 before it, null until 28 days are in the window
+      - name: month_avg_trips
+        description: mean daily trips over every day of this month in the data
+      - name: year_avg_trips
+        description: mean daily trips over every day of this year in the data
+      - name: month_index
+        description: month_avg_trips divided by year_avg_trips, above 1 is a busier than average month
+
+  - name: mart_rain_lift
+    description: >
+      one row per calendar month and weekday type. rain days (over the rain_mm_threshold var, 2 mm) are compared with
+      dry days (0 mm) of the same month and weekday type, so the lift is not just winter against summer. light days
+      (over 0 and up to 2 mm) are left out of both sides. rain_lift is null in a cell that lacks rain days or dry days.
+    columns:
+      - name: month_start
+        description: first day of the month
+        tests: [not_null]
+      - name: day_type
+        description: weekday or weekend
+        tests: [not_null]
+      - name: days
+        description: days of this month and day type in mart_daily_trips
+        tests: [not_null]
+      - name: rain_days
+        description: days with more than 2 mm
+      - name: dry_days
+        description: days with 0 mm
+      - name: light_days
+        description: days with over 0 and up to 2 mm, in neither average
+      - name: rain_avg_trips
+        description: mean trips on the rain days, null when there are none
+      - name: dry_avg_trips
+        description: mean trips on the dry days, null when there are none
+      - name: rain_trip_gap
+        description: rain_avg_trips minus dry_avg_trips, in trips per day
+      - name: rain_lift
+        description: rain_avg_trips over dry_avg_trips minus 1, -0.3 means 30 pct fewer trips on rain days
