@@ -157,7 +157,7 @@ def dot(manifest: dict, name: str) -> str:
     for u in ids:
         n = nodes[u]
         lay = layer(n)
-        font = "white" if lay in ("marts", "intermediate") else "black"  # dark fills get white text
+        font = "white" if lay == "marts" else "black"  # only the dark mart fill gets white text
         pen = ', penwidth=3, color="#1a1a1a"' if n["resource_type"] == "model" and n["name"] == name else ', color="#888888"'
         lines.append(f'  "{label(n)}" [fillcolor="{COLORS.get(lay, "#ffffff")}", fontcolor="{font}", tooltip="{lay}"{pen}];')
     for p, c in edges(manifest, name):
