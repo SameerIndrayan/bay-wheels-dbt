@@ -73,6 +73,8 @@ Rejected rows by reason (first failing rule):
 | outside_bay_area | 2 | <0.001 |
 | unknown_bike_type | 1 | <0.001 |
 
+[docs/dq_report.md](docs/dq_report.md), written by `python -m quality.dq_report`, splits these by source month and shows one real example row per reason. The reject share is 2.3% to 3.0% per file from January to May and 1.0% to 1.3% from June on; most of that drop is under_60_seconds (5,941 rows in May, 2,520 in June).
+
 Run times (seconds, one run each, so treat them as rough):
 
 | Step | Seconds |
@@ -107,6 +109,7 @@ python -m pytest
 python -m extract.download --first 202401 --last 202412 --out data/raw
 python -m pipeline.run --src data/raw --full-refresh
 python -m bench.benchmark --src data/raw
+python -m quality.dq_report   # writes docs/dq_report.md from warehouse/bay_wheels.duckdb
 
 # the page
 streamlit run app/streamlit_app.py
