@@ -74,6 +74,9 @@ def test_benchmark_seasonality_numbers(sea):
     assert (got["cells_with_lift"], got["cells_with_negative_lift"], got["rain_days_matched"]) == (3, 3, 3)
     assert got["rain_days_without_dry_match"] == 0
     assert got["within_month_and_day_type_rain_lift"] == -0.6667
+    # weekdays 1 + 1 against 2 + 2, the weekend 0 against 2
+    assert got["within_month_rain_lift_by_day_type"] == {"weekday": {"rain_days": 2, "lift": -0.5},
+                                                         "weekend": {"rain_days": 1, "lift": -1.0}}
 
 
 def test_mini_fixture_series(mini):

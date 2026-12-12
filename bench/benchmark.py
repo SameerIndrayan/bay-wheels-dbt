@@ -125,6 +125,8 @@ def seasonality(db) -> dict:
     cells = q(db, """select count(*), sum(rain_days), sum(rain_days * rain_avg_trips), sum(rain_days * dry_avg_trips),
                             count(*) filter (where rain_lift < 0)
                      from marts.mart_rain_lift where rain_lift is not null""")[0]
+    by_type = q(db, """select day_type, sum(rain_days), round(sum(rain_days * rain_avg_trips) / sum(rain_days * dry_avg_trips) - 1, 4)
+                       from marts.mart_rain_lift where rain_lift is not null group by 1 order by 1""")
     unmatched = q(db, "select coalesce(sum(rain_days), 0) from marts.mart_rain_lift where rain_days > 0 and dry_days = 0")[0][0]
     r4 = lambda x: None if x is None else round(x, 4)
     return {
@@ -137,6 +139,7 @@ def seasonality(db) -> dict:
         "cells_with_lift": cells[0], "cells_with_negative_lift": cells[4],
         "rain_days_matched": cells[1] or 0, "rain_days_without_dry_match": int(unmatched),
         "within_month_and_day_type_rain_lift": r4(cells[2] / cells[3] - 1) if cells[3] else None,
+        "within_month_rain_lift_by_day_type": {t: {"rain_days": int(n), "lift": x} for t, n, x in by_type},
     }
 
 
