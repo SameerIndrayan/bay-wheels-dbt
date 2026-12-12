@@ -16,11 +16,13 @@ Project type: dbt-analytics-pipeline
 ## Architecture
 data-pipeline; UI: single-page-visualization; stack: Python 3, dbt-core, dbt-duckdb, DuckDB (local file warehouse; no cloud warehouse used), SQL with window functions (RANK, LAG, SUM OVER, NTILE, FIRST_VALUE), Streamlit, Plotly, pandas (only for the UI layer), requests, pytest, GitHub Actions (optional, runs dbt build on a small sample)
 
+The README architecture and star schema diagrams are checked against the dbt manifest by `pipeline/diagram.py`.
+
 ## Modules
 - extract/download.py: fetches monthly zips, station JSON and weather JSON, writes a manifest.json with source URL, retrieval date, byte size and sha256 for each file
 - extract/load_raw.py: loads files unchanged into the DuckDB raw schema with a _source_file and _loaded_at column, handling column drift across months
 - dbt staging models: stg_trips (types, renamed columns, timestamps parsed in America/Los_Angeles), stg_stations, stg_weather
-- dbt intermediate models: int_trips_validated (flags each rule that fails, one row per ride with reject_reason), int_trips_deduped, int_station_hourly_flows (in and out per station per hour)
+- dbt intermediate models: int_trips_validated (flags each rule that fails, one row per ride with reject_reason, duplicates found inside it so no separate int_trips_deduped), int_station_hourly_flows (in and out per station per hour)
 - dbt marts, star schema: fct_trips (incremental by month, unique_key ride_id), fct_station_hour (incremental), dim_station, dim_date, dim_time_of_day, dim_rider_type, dim_bike_type, dim_weather_day
 - dbt analyses with window functions: station_demand_rank, rebalancing_shortage (running net flow with SUM OVER and the worst hour per station), station_cohort_retention (first_value cohort month per station, months since first trip, member vs casual share), seasonality (28-day moving average and year-over-year-style month index, rain vs dry day lift)
 - dbt tests: generic unique, not_null, relationships, accepted_values plus custom singular tests for impossible trips (negative duration, over 24 hours, under 60 seconds, end before start, coordinates outside the Bay Area box, start equals end station with under 2 minutes) and a reconciliation test that raw rows = fct rows + rejected rows
