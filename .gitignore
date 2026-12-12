@@ -13,4 +13,5 @@ warehouse/dbt_packages/
 logs/
 .jobmax_issues.json
 dq_report_sample.md
+findings_sample.md
 .jobmax_pr.json

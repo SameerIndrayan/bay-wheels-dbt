@@ -24,3 +24,5 @@ jobs:
         run: python -m bench.benchmark --src data/sample
       - name: data quality report on the committed extract
         run: python -m quality.dq_report --out dq_report_sample.md && cat dq_report_sample.md
+      - name: findings on the committed extract
+        run: python -m quality.findings --out findings_sample.md && python -m quality.findings --out findings_sample.md --check
