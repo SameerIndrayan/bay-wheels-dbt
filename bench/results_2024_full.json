@@ -1,11 +1,11 @@
 {
   "tests": {
-    "tests_total": 69,
-    "tests_passed": 69
+    "tests_total": 85,
+    "tests_passed": 85
   },
   "docs": {
-    "mart_columns": 84,
-    "mart_columns_described": 84
+    "mart_columns": 92,
+    "mart_columns_described": 92
   },
   "source": "data/raw",
   "months": [
@@ -24,17 +24,27 @@
   ],
   "machine": "Darwin arm64, python 3.12.14, duckdb 2.0.1",
   "timings_seconds": {
-    "load_raw_all_months": 5.19,
-    "dbt_build_full_refresh": 5.313,
-    "load_raw_one_new_month": 0.855,
-    "dbt_build_incremental_one_new_month": 4.113,
-    "dbt_build_no_new_data": 4.107
+    "load_raw_all_months": 4.69,
+    "dbt_build_full_refresh": 5.617,
+    "load_raw_one_new_month": 0.8,
+    "dbt_build_incremental_one_new_month": 3.894,
+    "dbt_build_no_new_data": 3.753
   },
   "incremental": {
     "fct_rows_before": 3080918,
     "fct_rows_inserted_for_new_month": 216360,
     "fct_rows_inserted_on_noop_run": 0,
-    "matches_full_refresh_row_count": true
+    "matches_full_refresh_row_count": true,
+    "station_hour_rows_before": 1667296,
+    "station_hour_rows_rebuilt_for_new_month": 137248,
+    "station_hour_rows_added_for_new_month": 137242,
+    "station_hour_matches_full_refresh_row_for_row": true
+  },
+  "station_hour": {
+    "rows": 1804538,
+    "trips_out": 3134138,
+    "trips_in": 3096066,
+    "rows_from_two_source_months": 102
   },
   "quality": {
     "raw_rows": 3353269,

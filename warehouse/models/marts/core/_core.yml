@@ -88,8 +88,11 @@ models:
         description: clock hour, local time truncated to the hour. with station_code the grain of the table
         tests: [not_null]
       - name: flow_date
-        description: local date of hour_start, can be the day after the source month ends for rides docked after midnight
-        tests: [not_null]
+        description: local date of hour_start, can be the day after the source month ends for rides docked after midnight. joins to dim_date
+        tests:
+          - not_null
+          - relationships:
+              arguments: {to: ref('dim_date'), field: date_day}
       - name: hour_of_day
         description: hour 0 to 23 of hour_start, joins to dim_time_of_day
         tests:
