@@ -164,3 +164,22 @@ def test_trips_by_time_of_day(mini):
         ("C1", "morning", "am_peak"), ("C2", "morning", "am_peak"), ("C3", "morning", "am_peak"),
         ("C4", "evening", "pm_peak"), ("C5", "afternoon", None), ("C6", "morning", "am_peak"),
     ]
+
+
+def test_station_hour_flows_on_jan_2(mini):
+    got = mini.q("""select station_code, hour_of_day, trips_out, trips_in, net_flow from marts.fct_station_hour
+                    where flow_date = '2024-01-02' and station_code in ('TS-A', 'TS-B') order by 1, 2""")
+    # c1 leaves ts-a 08:00 docks ts-b 08:15, c2 leaves ts-b 08:30 docks ts-a 08:40, c3 starts dockless and docks ts-a 09:20
+    assert got == [
+        ("TS-A", 8, 1, 1, 0),
+        ("TS-A", 9, 0, 1, 1),
+        ("TS-B", 8, 1, 1, 0),
+    ]
+
+
+def test_station_hour_totals_match_station_demand(mini):
+    # 7 station hours, 5 station starts and 5 station ends, same totals as mart_station_demand
+    assert mini.q("select count(*), sum(trips_out), sum(trips_in) from marts.fct_station_hour") == [(7, 5, 5)]
+    # c4 left ts-a at 17:00 and ended dockless so the hour has an out and no in
+    assert mini.q("""select trips_out, trips_in, net_flow from marts.fct_station_hour
+                     where station_code = 'TS-A' and hour_start = '2024-01-03 17:00'""") == [(1, 0, -1)]
