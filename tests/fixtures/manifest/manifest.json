@@ -1,0 +1,322 @@
+{
+  "metadata": {
+    "dbt_schema_version": "https://schemas.getdbt.com/dbt/manifest/v12.json",
+    "dbt_version": "1.12.8",
+    "generated_at": "2024-06-01T00:00:00Z"
+  },
+  "nodes": {
+    "model.bay_wheels.stg_trips": {
+      "resource_type": "model",
+      "name": "stg_trips",
+      "fqn": [
+        "bay_wheels",
+        "staging",
+        "stg_trips"
+      ],
+      "schema": "staging",
+      "alias": "stg_trips",
+      "config": {
+        "materialized": "view"
+      },
+      "original_file_path": "models/staging/stg_trips.sql",
+      "description": "typed trips",
+      "depends_on": {
+        "macros": [],
+        "nodes": [
+          "source.bay_wheels.raw.trips"
+        ]
+      }
+    },
+    "model.bay_wheels.stg_stations": {
+      "resource_type": "model",
+      "name": "stg_stations",
+      "fqn": [
+        "bay_wheels",
+        "staging",
+        "stg_stations"
+      ],
+      "schema": "staging",
+      "alias": "stg_stations",
+      "config": {
+        "materialized": "view"
+      },
+      "original_file_path": "models/staging/stg_stations.sql",
+      "description": "",
+      "depends_on": {
+        "macros": [],
+        "nodes": [
+          "source.bay_wheels.raw.stations"
+        ]
+      }
+    },
+    "model.bay_wheels.int_trips_validated": {
+      "resource_type": "model",
+      "name": "int_trips_validated",
+      "fqn": [
+        "bay_wheels",
+        "intermediate",
+        "int_trips_validated"
+      ],
+      "schema": "intermediate",
+      "alias": "int_trips_validated",
+      "config": {
+        "materialized": "incremental"
+      },
+      "original_file_path": "models/intermediate/int_trips_validated.sql",
+      "description": "",
+      "depends_on": {
+        "macros": [],
+        "nodes": [
+          "model.bay_wheels.stg_trips"
+        ]
+      }
+    },
+    "model.bay_wheels.fct_trips": {
+      "resource_type": "model",
+      "name": "fct_trips",
+      "fqn": [
+        "bay_wheels",
+        "marts",
+        "core",
+        "fct_trips"
+      ],
+      "schema": "marts",
+      "alias": "fct_trips",
+      "config": {
+        "materialized": "incremental"
+      },
+      "original_file_path": "models/marts/core/fct_trips.sql",
+      "description": "one row per clean ride",
+      "depends_on": {
+        "macros": [],
+        "nodes": [
+          "model.bay_wheels.int_trips_validated"
+        ]
+      }
+    },
+    "model.bay_wheels.dim_station": {
+      "resource_type": "model",
+      "name": "dim_station",
+      "fqn": [
+        "bay_wheels",
+        "marts",
+        "core",
+        "dim_station"
+      ],
+      "schema": "marts",
+      "alias": "dim_station",
+      "config": {
+        "materialized": "table"
+      },
+      "original_file_path": "models/marts/core/dim_station.sql",
+      "description": "",
+      "depends_on": {
+        "macros": [],
+        "nodes": [
+          "model.bay_wheels.int_trips_validated",
+          "model.bay_wheels.stg_stations"
+        ]
+      }
+    },
+    "model.bay_wheels.dim_rider_type": {
+      "resource_type": "model",
+      "name": "dim_rider_type",
+      "fqn": [
+        "bay_wheels",
+        "marts",
+        "core",
+        "dim_rider_type"
+      ],
+      "schema": "marts",
+      "alias": "dim_rider_type",
+      "config": {
+        "materialized": "table"
+      },
+      "original_file_path": "models/marts/core/dim_rider_type.sql",
+      "description": "",
+      "depends_on": {
+        "macros": [],
+        "nodes": [
+          "seed.bay_wheels.rider_types"
+        ]
+      }
+    },
+    "model.bay_wheels.mart_station_demand": {
+      "resource_type": "model",
+      "name": "mart_station_demand",
+      "fqn": [
+        "bay_wheels",
+        "marts",
+        "analytics",
+        "mart_station_demand"
+      ],
+      "schema": "marts",
+      "alias": "mart_station_demand",
+      "config": {
+        "materialized": "table"
+      },
+      "original_file_path": "models/marts/analytics/mart_station_demand.sql",
+      "description": "",
+      "depends_on": {
+        "macros": [],
+        "nodes": [
+          "model.bay_wheels.fct_trips",
+          "model.bay_wheels.dim_station"
+        ]
+      }
+    },
+    "seed.bay_wheels.rider_types": {
+      "resource_type": "seed",
+      "name": "rider_types",
+      "fqn": [
+        "bay_wheels",
+        "rider_types"
+      ],
+      "schema": "seeds",
+      "alias": "rider_types",
+      "config": {
+        "materialized": "seed"
+      },
+      "original_file_path": "seeds/rider_types.csv",
+      "description": "",
+      "depends_on": {
+        "macros": [],
+        "nodes": []
+      }
+    },
+    "test.bay_wheels.relationships_fct_trips_start_station_code": {
+      "resource_type": "test",
+      "name": "relationships_fct_trips_start_station_code",
+      "fqn": [
+        "bay_wheels",
+        "relationships_fct_trips_start_station_code"
+      ],
+      "schema": "dbt_test__audit",
+      "attached_node": "model.bay_wheels.fct_trips",
+      "column_name": "start_station_code",
+      "test_metadata": {
+        "name": "relationships",
+        "kwargs": {
+          "column_name": "start_station_code",
+          "to": "ref('dim_station')",
+          "field": "station_code",
+          "model": "{{ get_where_subquery(ref('fct_trips')) }}"
+        }
+      },
+      "depends_on": {
+        "macros": [],
+        "nodes": [
+          "model.bay_wheels.dim_station",
+          "model.bay_wheels.fct_trips"
+        ]
+      }
+    },
+    "test.bay_wheels.relationships_fct_trips_rider_type": {
+      "resource_type": "test",
+      "name": "relationships_fct_trips_rider_type",
+      "fqn": [
+        "bay_wheels",
+        "relationships_fct_trips_rider_type"
+      ],
+      "schema": "dbt_test__audit",
+      "attached_node": "model.bay_wheels.fct_trips",
+      "column_name": "rider_type",
+      "test_metadata": {
+        "name": "relationships",
+        "kwargs": {
+          "column_name": "rider_type",
+          "to": "ref('dim_rider_type')",
+          "field": "rider_type",
+          "model": "{{ get_where_subquery(ref('fct_trips')) }}"
+        }
+      },
+      "depends_on": {
+        "macros": [],
+        "nodes": [
+          "model.bay_wheels.dim_rider_type",
+          "model.bay_wheels.fct_trips"
+        ]
+      }
+    },
+    "test.bay_wheels.unique_fct_trips_ride_id": {
+      "resource_type": "test",
+      "name": "unique_fct_trips_ride_id",
+      "fqn": [
+        "bay_wheels",
+        "unique_fct_trips_ride_id"
+      ],
+      "schema": "dbt_test__audit",
+      "attached_node": "model.bay_wheels.fct_trips",
+      "column_name": "ride_id",
+      "test_metadata": {
+        "name": "unique",
+        "kwargs": {
+          "column_name": "ride_id",
+          "model": "{{ get_where_subquery(ref('fct_trips')) }}"
+        }
+      },
+      "depends_on": {
+        "macros": [],
+        "nodes": [
+          "model.bay_wheels.fct_trips"
+        ]
+      }
+    },
+    "test.bay_wheels.not_null_stg_trips_ride_id": {
+      "resource_type": "test",
+      "name": "not_null_stg_trips_ride_id",
+      "fqn": [
+        "bay_wheels",
+        "not_null_stg_trips_ride_id"
+      ],
+      "schema": "dbt_test__audit",
+      "attached_node": "model.bay_wheels.stg_trips",
+      "column_name": "ride_id",
+      "test_metadata": {
+        "name": "not_null",
+        "kwargs": {
+          "column_name": "ride_id",
+          "model": "{{ get_where_subquery(ref('stg_trips')) }}"
+        }
+      },
+      "depends_on": {
+        "macros": [],
+        "nodes": [
+          "model.bay_wheels.stg_trips"
+        ]
+      }
+    }
+  },
+  "sources": {
+    "source.bay_wheels.raw.trips": {
+      "resource_type": "source",
+      "name": "trips",
+      "source_name": "raw",
+      "fqn": [
+        "bay_wheels",
+        "staging",
+        "raw",
+        "trips"
+      ],
+      "schema": "raw",
+      "identifier": "trips",
+      "original_file_path": "models/staging/_sources.yml",
+      "description": "raw trips as loaded"
+    },
+    "source.bay_wheels.raw.stations": {
+      "resource_type": "source",
+      "name": "stations",
+      "source_name": "raw",
+      "fqn": [
+        "bay_wheels",
+        "staging",
+        "raw",
+        "stations"
+      ],
+      "schema": "raw",
+      "identifier": "stations",
+      "original_file_path": "models/staging/_sources.yml",
+      "description": "raw stations as loaded"
+    }
+  }
+}
