@@ -1,10 +1,60 @@
+{{ config(
+    materialized='incremental',
+    incremental_strategy='append',
+    on_schema_change='fail'
+) }}
+
+{% if is_incremental() and execute %}
+    {% set order_check %}
+        -- earlier files win a duplicate, so a new file must sort after every file already validated
+        select min(s.source_file), max(t.source_file)
+        from (select distinct source_file from {{ ref('stg_trips') }}) s
+        cross join (select max(source_file) as source_file from {{ this }}) t
+        where s.source_file not in (select distinct source_file from {{ this }})
+          and s.source_file < t.source_file
+    {% endset %}
+    {% set early = run_query(order_check).rows[0] %}
+    {% if early[0] is not none %}
+        {{ exceptions.raise_compiler_error(
+            "int_trips_validated: " ~ early[0] ~ " sorts before " ~ early[1] ~ " which is already validated, "
+            ~ "an earlier month loaded late can change which copy of a ride id wins, run with --full-refresh") }}
+    {% endif %}
+{% endif %}
+
 -- every staged trip with one flag per cleaning rule and the first rule it fails
-with trips as (
-    select
-        *,
-        -- 1 for the first copy of a ride id, earlier files win so a repeat in a later month is the one rejected
-        row_number() over (partition by ride_id order by source_file, started_at, loaded_at) as ride_id_copy
+with new_trips as (
+    select *
     from {{ ref('stg_trips') }}
+    {% if is_incremental() %}
+    -- only files not validated yet, the earlier months are already in this table
+    where source_file not in (select distinct source_file from {{ this }})
+    {% endif %}
+),
+
+{% if is_incremental() %}
+earlier_copies as (
+    -- how many rows each new ride id already has in earlier files, only ride ids from the new files are looked up
+    select t.ride_id, count(*) as n
+    from {{ this }} t
+    where t.ride_id in (select ride_id from new_trips)
+       or (t.ride_id is null and exists (select 1 from new_trips where ride_id is null))  -- blank ids count as one group like in the full build
+    group by t.ride_id
+),
+{% endif %}
+
+trips as (
+    select
+        n.*,
+        -- 1 for the first copy of a ride id, earlier files win so a repeat in a later month is the one rejected
+        row_number() over (partition by n.ride_id order by n.source_file, n.started_at, n.loaded_at)
+        {% if is_incremental() %}
+            + coalesce(e.n, 0)  -- copies in earlier files come first, so a new row counts on from them
+        {% endif %}
+            as ride_id_copy
+    from new_trips n
+    {% if is_incremental() %}
+    left join earlier_copies e on e.ride_id is not distinct from n.ride_id
+    {% endif %}
 ),
 
 flags as (

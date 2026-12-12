@@ -5,9 +5,11 @@ models:
     description: >
       every staged trip with a boolean per cleaning rule and reject_reason, the first rule it fails in a fixed order.
       reject_reason is null for trips that go on to fct_trips. dockless rides are kept and only flagged.
+      incremental by source file: a new month is validated alone and its ride ids are looked up in the rows already
+      here to find copies from earlier files. a month that sorts before one already validated needs a full refresh.
     columns:
       - name: ride_id_copy
-        description: 1 for the first row with this ride_id, ordered by source file then start time
+        description: 1 for the first row with this ride_id, ordered by source file then start time, counted across files
       - name: reject_reason
         description: first failing rule, null when the trip is clean
         tests:
