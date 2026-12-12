@@ -16,6 +16,9 @@ models:
                 values: [missing_ride_id, duplicate_ride_id, missing_timestamp, end_before_start, over_24_hours,
                          under_60_seconds, missing_start_location, missing_end_location, outside_bay_area,
                          same_station_under_2_min, unknown_rider_type, unknown_bike_type]
+      - name: rules_failed
+        description: how many fails_ flags are true on the row, 0 for a clean trip
+        tests: [not_null]
       - name: is_dockless_start
         description: true when the ride did not start at a station
       - name: is_dockless_end

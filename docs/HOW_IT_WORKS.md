@@ -48,6 +48,20 @@ dbt is a tool that runs SQL `select` statements in the right order and saves eac
 
 Dockless rides (no station id) are kept and flagged, because they are real rides.
 
+### First reason vs every rule
+
+The first-reason count answers "why was this row thrown away" with one answer per row, which is what makes raw = fact + rejected add up. Its weakness is that it hides overlap: a 30-second ride that starts and ends at the same dock fails under_60_seconds and same_station_under_2_min, but it only shows up under under_60_seconds because that rule is checked first. Looking at the first-reason table alone, same_station_under_2_min looks like a small problem (10,878 rows in 2024) when 42,244 rows actually break it.
+
+`trip_rule_failures` fixes this by *unpivoting* the flags: turning the twelve true/false columns into rows, one row per (rejected row, rule it fails). In SQL that is one small `select ... where fails_<rule>` per rule glued together with `union all` (dbt writes the twelve selects from the rule list in `macros/reject_rules.sql`). Each row also carries `reject_reason`, `is_first_reason` (true for exactly one row per rejected line) and `rules_failed`.
+
+- Count all rows per `failed_rule`: how many rows break each rule.
+- Count only `is_first_reason` rows: the same numbers as `trip_rejects`.
+- Count rows where `is_first_reason` is false, grouped by `reject_reason` and `failed_rule`: which rule hides which.
+
+A flag that comes out null (for example the Bay Area check on a row with no coordinates, or the duration rules on a row with no end time) means the rule could not be checked, so it is not counted as a failure, the same way `reject_reason` treats it.
+
+One overlap to read with care: a row that ends before it starts has a negative duration, which is also "under 2 minutes", so if it starts and ends at the same station it also fails same_station_under_2_min (13 rows in 2024). That second rule is a side effect of the first, not a separate problem.
+
 ## Window functions used
 
 A window function computes a value for each row using other rows, without collapsing the rows like `group by` does.
@@ -84,7 +98,7 @@ So adding January 2025 only processes January 2025. `unique_key='ride_id'` with 
 ## The tests
 
 - **Generic dbt tests** in the `.yml` files: `unique` and `not_null` on every key, `relationships` (every key in the fact exists in its dimension), `accepted_values` (rider type is member or casual).
-- **Singular dbt tests** in `warehouse/tests/`: a SQL query that should return zero rows. If it returns rows, the test fails and those rows are the evidence. Four check that no impossible trip reaches the fact table. `assert_raw_reconciles` checks, per source file, raw rows = fact rows + rejected rows. `assert_station_demand_shares_sum_to_one` checks the window function maths.
+- **Singular dbt tests** in `warehouse/tests/`: a SQL query that should return zero rows. If it returns rows, the test fails and those rows are the evidence. Four check that no impossible trip reaches the fact table. `assert_raw_reconciles` checks, per source file, raw rows = fact rows + rejected rows. `assert_station_demand_shares_sum_to_one` checks the window function maths. `assert_rule_failures_match_rejects` checks, per source file, that the first-reason rows in `trip_rule_failures` equal `trip_rejects` and that its row count equals the sum of `rules_failed`.
 - **pytest** in `tests/`: runs the whole pipeline on `tests/fixtures/mini/`, 22 made-up trips each built to hit one rule, and compares results with answers worked out by hand (for example 0.01 degree of latitude is 1.112 km). It also tests the download manifest, the loader's handling of new columns, the incremental logic on the real extract, and the Streamlit page.
 
 ## The data-quality report
@@ -94,11 +108,11 @@ So adding January 2025 only processes January 2025. `unique_key='ride_id'` with 
 - `raw.load_log`: how many lines each trip file had when it was loaded.
 - `marts.fct_trips` and `marts.trip_rejects`: where each line ended up. Both keep `source_file`, so counts can be lined up per file.
 
-It prints the reconciliation line (raw = fact + rejected + unexplained, where unexplained should be 0), rejected rows per reason as a percent of raw and of all rejects, the same counts per source month, a reason by month grid, and the first real rejected row per reason so anyone can find it in the downloaded file and check the reason by eye.
+It prints the reconciliation line (raw = fact + rejected + unexplained, where unexplained should be 0), rejected rows per reason as a percent of raw and of all rejects, then the every-rule view from `marts.trip_rule_failures` (rows breaking each rule, how many of those were counted under it as first reason, how many were hidden by an earlier rule, and which first reason hides which rule), the same counts per source month, a reason by month grid, and the first real rejected row per reason so anyone can find it in the downloaded file and check the reason by eye.
 
 "Source month" is the file a row came from, not the day the ride started: a ride that starts on 31 May and ends on 1 June is in the June file, and if May also published it, the June copy is the one rejected as a duplicate.
 
-`tests/test_dq_report.py` checks the counts on the 22-row fixture (16 rejects, 3 of them under_60_seconds, so 3 / 22 = 13.636% of raw) and on a small two-month warehouse built by hand inside the test, including a deliberately missing fact row that must show up as 1 unexplained row.
+`tests/test_dq_report.py` checks the counts on the 22-row fixture (16 rejects, 3 of them under_60_seconds, so 3 / 22 = 13.636% of raw) and on a small two-month warehouse built by hand inside the test, including a deliberately missing fact row that must show up as 1 unexplained row. For the every-rule view it checks that fixture row P1 (30 seconds long, starting in New York) is counted under both under_60_seconds and outside_bay_area: 17 rule rows from 16 rejected rows, outside_bay_area 3 instead of 2.
 
 ## The page
 

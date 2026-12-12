@@ -19,4 +19,6 @@ Everything in `mini/` is synthetic and written by hand. The station codes `TS-A`
 | U2 | unknown_bike_type (docked_bike) |
 | P1 | under_60_seconds, it is also outside the bay area but the earlier rule wins |
 
+So the first-reason counts in `trip_rejects` have 16 rows, and `trip_rule_failures` (every rule a row breaks) has 17: P1 is counted under both under_60_seconds and outside_bay_area, which makes outside_bay_area 3 there instead of 2. N1, N2, T1 and T2 have checks that come out null (no point, no end time); null means the rule could not be checked and is not counted as a failure.
+
 None of these rows are mixed into the real data or the reported results.
