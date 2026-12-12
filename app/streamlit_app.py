@@ -4,7 +4,9 @@ import os
 import sys
 from pathlib import Path
 
+import numpy as np
 import plotly.express as px
+import plotly.graph_objects as go
 import streamlit as st
 
 REPO = Path(__file__).resolve().parent.parent
@@ -70,6 +72,48 @@ with right:
     fig.update_layout(yaxis={"categoryorder": "total ascending"}, margin={"l": 0, "r": 0, "t": 10, "b": 0}, height=320)
     st.plotly_chart(fig, width="stretch")
     explain(m, "RANK() over trips started, share = station starts / all station starts, running share = SUM() OVER down the ranking. Dockless starts have no station and are left out.")
+
+st.subheader("Net bike flow by station and hour")
+st.write("Bikes docked minus bikes taken per station and hour of day, averaged over every day in the data. "
+         "Red hours lose bikes, blue hours gain them. Circles mark stations whose bikes ran out at least once, "
+         "placed at the hour they most often did.")
+k1, k2 = st.columns(2)
+top_demand = k1.slider("Busiest stations by clean starts", 1, 30, 15, key="top_demand")
+top_shortage = k2.slider("Stations with the most shortage hours", 0, 20, 10, key="top_shortage")
+m = metrics.run(DB, "station_hour_net_flow", {"top_demand": top_demand, "top_shortage": top_shortage})
+flow = m.frame
+if flow.empty:
+    st.info("No station hours in this warehouse.")
+else:
+    stations = flow.drop_duplicates("station_code").copy()
+    short = stations.shortage_hours.fillna(0) > 0  # null capacity means unknown, not marked
+    stations["label"] = stations.station_name + " (" + stations.station_code + ")"
+    stations.loc[short, "label"] += ", " + stations.loc[short, "shortage_hours"].astype(int).astype(str) + " h short"
+    flow = flow.merge(stations[["station_code", "label"]], on="station_code")
+    grid = flow.pivot(index="label", columns="hour_of_day", values="avg_net_flow_per_day").reindex(stations.label)
+    outs = flow.pivot(index="label", columns="hour_of_day", values="trips_out").reindex(stations.label)
+    ins = flow.pivot(index="label", columns="hour_of_day", values="trips_in").reindex(stations.label)
+    days = int(flow.days.iloc[0])
+    fig = go.Figure(go.Heatmap(
+        z=grid.values, x=list(grid.columns), y=list(grid.index), zmid=0,
+        colorscale=[[0, "#a8262a"], [0.25, "#ec4647"], [0.5, "#efefef"], [0.75, "#338ced"], [1, "#0f4a96"]],  # red loses, blue gains, gray is 0
+        customdata=np.dstack([outs.values, ins.values]),
+        hovertemplate="%{y}<br>%{x}:00<br>%{z:.2f} bikes a day<br>%{customdata[0]} out, %{customdata[1]} in over "
+                      + f"{days} days<extra></extra>",
+        colorbar={"title": "bikes a day"}, xgap=1, ygap=1, name="net flow"))
+    marks = stations[short & stations.typical_shortage_hour.notna()]
+    fig.add_trace(go.Scatter(
+        x=marks.typical_shortage_hour.astype(int), y=marks.label, mode="markers", name="most common shortage hour",
+        marker={"symbol": "circle-open", "size": 11, "color": "#1a1a1a", "line": {"width": 2}},
+        hovertemplate="%{y}<br>most shortage hours at %{x}:00<extra></extra>"))
+    fig.update_layout(yaxis={"autorange": "reversed", "title": ""}, xaxis={"title": "hour of day", "dtick": 2},
+                      legend={"orientation": "h", "y": 1.02, "yanchor": "bottom", "x": 0},
+                      margin={"l": 0, "r": 0, "t": 30, "b": 0}, height=120 + 24 * len(stations))
+    st.plotly_chart(fig, width="stretch")
+    explain(m, f"Net flow = trips in minus trips out from fct_station_hour, summed per station and hour of day over {days} days "
+               "and divided by the days, so a quiet hour counts as 0. A station is short in an hour when its running net flow "
+               "since midnight is below minus its GBFS docks (mart_rebalancing_shortage). The average can sit near 0 on hours "
+               f"where single days drain hard. Chosen: top {top_demand} by starts plus top {top_shortage} by shortage hours.")
 
 with st.expander("Loaded files"):
     st.dataframe(files.frame, hide_index=True)

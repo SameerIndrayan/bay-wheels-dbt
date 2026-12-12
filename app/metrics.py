@@ -30,16 +30,54 @@ QUERIES = {
         select demand_rank, station_code, station_name, trips_started, trips_ended,
                100 * share_of_starts as share_pct, 100 * cumulative_share as cumulative_pct
         from marts.mart_station_demand order by demand_rank, station_code limit 15""",
+    "station_hour_net_flow": """
+        with span as (
+            -- days the station hour table covers, a day with no trip at a station still counts as 0
+            select date_diff('day', min(flow_date), max(flow_date)) + 1 as days from marts.fct_station_hour
+        ),
+        picked as (
+            -- busiest stations by clean starts plus the stations with the most shortage hours
+            select station_code from marts.mart_station_demand where demand_rank <= $top_demand
+            union
+            select station_code from marts.mart_station_shortage where shortage_rank <= $top_shortage and shortage_hours > 0
+        ),
+        flows as (
+            select station_code, hour_of_day, sum(trips_out) as trips_out, sum(trips_in) as trips_in, sum(net_flow) as net_flow
+            from marts.fct_station_hour
+            where station_code in (select station_code from picked)
+            group by station_code, hour_of_day
+        )
+        select
+            p.station_code,
+            coalesce(st.station_name, p.station_code) as station_name,
+            d.demand_rank,
+            s.shortage_rank,
+            s.shortage_hours,
+            s.typical_shortage_hour,
+            t.hour as hour_of_day,
+            coalesce(f.trips_out, 0)::int as trips_out,
+            coalesce(f.trips_in, 0)::int  as trips_in,
+            coalesce(f.net_flow, 0)::int  as net_flow,
+            span.days,
+            coalesce(f.net_flow, 0) / span.days as avg_net_flow_per_day
+        from picked p
+        cross join marts.dim_time_of_day t
+        cross join span
+        left join flows f on f.station_code = p.station_code and f.hour_of_day = t.hour
+        left join marts.dim_station st on st.station_code = p.station_code
+        left join marts.mart_station_demand d on d.station_code = p.station_code
+        left join marts.mart_station_shortage s on s.station_code = p.station_code
+        order by d.demand_rank nulls last, s.shortage_rank, p.station_code, t.hour""",
     "loaded_files": """
         select source_file, row_count, loaded_at from raw.load_log where kind = 'trips' order by source_file""",
 }
 
 
-def run(db_path: str, name: str) -> Metric:
+def run(db_path: str, name: str, params: dict | None = None) -> Metric:
     con = duckdb.connect(db_path, read_only=True)
     try:
         sql = QUERIES[name]
-        return Metric(name, sql.strip(), con.execute(sql).df())
+        return Metric(name, sql.strip(), con.execute(sql, params).df() if params else con.execute(sql).df())
     finally:
         con.close()
 
