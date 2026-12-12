@@ -161,6 +161,12 @@ def test_page_on_full_warehouse(monkeypatch):
     # lineage reads warehouse/target, written by the same full build
     assert at.selectbox(key="lineage_mart").value == "fct_trips"
     assert '"int_trips_validated" -> "fct_trips";' in _dot(at)
+    # data quality tab, 12 monthly files and every line accounted for
+    rec = _frame(at, "unexplained_rows")
+    assert len(rec) == 12 and rec.unexplained_rows.sum() == 0 and rec.raw_rows.sum() == rec.fct_rows.sum() + rec.rejected_rows.sum()
+    heat = _chart(at, "rejects by reason and month").data[0]
+    assert len(heat.x) == 12 and heat.y[0] == "under_60_seconds"  # the biggest reason on top
+    assert int(_arr(heat.text).sum()) == rec.rejected_rows.sum()
 
 
 def _dot(at):
@@ -199,3 +205,67 @@ def test_lineage_panel_without_manifest(mini, tmp_path, monkeypatch):
     assert any("No dbt manifest" in i.value for i in at.info)
     tiles = {m.label: m.value for m in at.metric}
     assert tiles["dbt tests passing"] == "not run"
+
+
+EDGE = Path(__file__).parent / "fixtures" / "month_edge"
+
+
+def _frame(at, column):
+    # apptest does not give dataframes their key back, so pick the table by a column only it has
+    return next(d.value for d in at.dataframe if column in d.value.columns)
+
+
+def test_data_quality_tab_on_fixture(mini, monkeypatch):
+    monkeypatch.setenv("BAY_WHEELS_DB", str(mini.path))
+    monkeypatch.setenv("BAY_WHEELS_TARGET", str(mini.path.parent / "target"))
+    at = AppTest.from_file(APP, default_timeout=60).run()
+    assert not at.exception
+    assert [t.label for t in at.tabs] == ["Analyses", "Data quality"]
+    # one file, 22 lines = 6 kept + 16 rejected, nothing left over
+    rec = _frame(at, "unexplained_rows")
+    assert [tuple(r) for r in rec[["month", "raw_rows", "fct_rows", "rejected_rows", "unexplained_rows"]].values] == [
+        ("2024-01", 22, 6, 16, 0)]
+    assert any(md.value == "1 file(s), 0 unexplained row(s) in all." for md in at.markdown)
+    # reason by month grid, 12 reasons in one month column, under_60_seconds first with s1 s2 p1
+    heat = _chart(at, "rejects by reason and month").data[0]
+    assert list(heat.x) == ["2024-01"] and len(heat.y) == 12 and heat.y[0] == "under_60_seconds"
+    assert int(_arr(heat.text).sum()) == 16 and _arr(heat.text)[0][0] == 3
+    assert round(float(_arr(heat.z)[0][0]), 3) == 13.636  # 3 of 22 lines
+    # every rule view, p1 also breaks outside_bay_area so 17 failures from 16 rows
+    rules = _frame(at, "hidden_by_earlier_rule").set_index("failed_rule")
+    assert tuple(rules.loc["outside_bay_area", ["rows_breaking", "first_reason_rows", "hidden_by_earlier_rule"]]) == (3, 2, 1)
+    assert any("1 of 16 rejected rows break more than one rule, 17 rule failures in all." in md.value for md in at.markdown)
+
+
+def test_data_quality_tab_on_two_months(tmp_path, monkeypatch):
+    at = _page_on(EDGE, tmp_path, monkeypatch)
+    rec = _frame(at, "unexplained_rows")
+    # the february copy of j1 is the only reject, 1 of 3 lines in that file
+    assert [tuple(r) for r in rec[["month", "raw_rows", "fct_rows", "rejected_rows", "unexplained_rows"]].values] == [
+        ("2024-01", 2, 2, 0, 0), ("2024-02", 3, 2, 1, 0)]
+    heat = _chart(at, "rejects by reason and month").data[0]
+    assert list(heat.x) == ["2024-01", "2024-02"] and list(heat.y) == ["duplicate_ride_id"]
+    assert [list(r) for r in _arr(heat.text)] == [[0, 1]]  # january is a 0 cell, not a gap
+    assert [round(float(v), 4) for v in _arr(heat.z)[0]] == [0.0, 33.3333]
+
+
+def test_explain_panel_rows_add_up_to_each_tile(mini, monkeypatch):
+    monkeypatch.setenv("BAY_WHEELS_DB", str(mini.path))
+    monkeypatch.setenv("BAY_WHEELS_TARGET", str(mini.path.parent / "target"))
+    at = AppTest.from_file(APP, default_timeout=60).run()
+    box = at.selectbox(key="explain_tile")
+    assert box.options == ["Raw rows loaded", "Rides in fct_trips", "Rows rejected", "dbt tests passing"]
+    for tile, rows, total in [("Raw rows loaded", 1, 22), ("Rides in fct_trips", 1, 6), ("Rows rejected", 12, 16)]:
+        at.selectbox(key="explain_tile").set_value(tile).run()
+        assert not at.exception
+        f = next(d.value for d in at.dataframe if list(d.value.columns)[-1] == "rows")  # the explain table ends in rows
+        assert (len(f), int(f.rows.sum())) == (rows, total)
+        assert any(md.value == f"{rows} row(s) above add up to **{total}**, which matches the tile ({total})."
+                   for md in at.markdown)
+    assert any("from marts.trip_rejects" in c.value for c in at.code)  # the sql of the picked tile is shown
+    at.selectbox(key="explain_tile").set_value("dbt tests passing").run()
+    assert not at.exception
+    tiles = {m.label: m.value for m in at.metric}
+    passed = int(tiles["dbt tests passing"].split(" / ")[0])
+    st = _frame(at, "status")
+    assert list(st.status) == ["pass"] and list(st.tests) == [passed]  # every test of the mini build passes

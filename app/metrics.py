@@ -97,6 +97,76 @@ QUERIES = {
             weather_type = 'rain' as is_rain_day  -- over 2 mm in dim_weather_day
         from marts.mart_daily_trips
         order by date_day""",
+    "reconciliation_by_file": """
+        -- one row per loaded trip file, raw lines from the load log, kept and rejected rows matched on the file name
+        with f as (select source_file, count(*) as n from marts.fct_trips group by source_file),
+             r as (select source_file, count(*) as n from marts.trip_rejects group by source_file)
+        select
+            left(l.source_file, 4) || '-' || substr(l.source_file, 5, 2) as month,
+            l.source_file,
+            l.row_count                                    as raw_rows,
+            coalesce(f.n, 0)                               as fct_rows,
+            coalesce(r.n, 0)                               as rejected_rows,
+            l.row_count - coalesce(f.n, 0) - coalesce(r.n, 0) as unexplained_rows,  -- 0 when every line is accounted for
+            100.0 * coalesce(r.n, 0) / nullif(l.row_count, 0) as pct_rejected
+        from raw.load_log l
+        left join f using (source_file)
+        left join r using (source_file)
+        where l.kind = 'trips'
+        order by l.source_file""",
+    "rejects_by_reason_month": """
+        -- every reason crossed with every trip file so a month where a reason never hit is a 0 not a gap
+        with cells as (
+            select source_file, reject_reason, count(*) as n from marts.trip_rejects group by source_file, reject_reason
+        ),
+        reasons as (
+            select reject_reason, count(*) as total from marts.trip_rejects group by reject_reason
+        )
+        select
+            left(l.source_file, 4) || '-' || substr(l.source_file, 5, 2) as month,
+            l.source_file,
+            x.reject_reason,
+            x.total                                        as reason_total,
+            coalesce(c.n, 0)                               as rows,
+            100.0 * coalesce(c.n, 0) / nullif(l.row_count, 0) as pct_of_file
+        from raw.load_log l
+        cross join reasons x
+        left join cells c on c.source_file = l.source_file and c.reject_reason = x.reject_reason
+        where l.kind = 'trips'
+        order by x.total desc, x.reject_reason, l.source_file""",
+    "rule_failures": """
+        -- a rejected line is counted under every rule it breaks, not only the first one trip_rejects keeps
+        select
+            failed_rule,
+            min(rule_order)                                as check_order,
+            count(*)                                       as rows_breaking,
+            count(*) filter (where is_first_reason)        as first_reason_rows,
+            count(*) filter (where not is_first_reason)    as hidden_by_earlier_rule,
+            100.0 * count(*) / (select sum(row_count) from raw.load_log where kind = 'trips') as pct_of_raw
+        from marts.trip_rule_failures
+        group by failed_rule
+        order by check_order""",
+    "multi_rule_rows": """
+        -- rejected lines that break more than one rule, each counted once on its first reason row
+        select count(*) as rows from marts.trip_rule_failures where is_first_reason and rules_failed > 1""",
+    "tile_raw_rows": """
+        -- the raw rows tile is the sum of these lines, the loader counts every line it copies in
+        select source_file, row_count as rows
+        from raw.load_log
+        where kind = 'trips'
+        order by source_file""",
+    "tile_fct_rows": """
+        -- the fct_trips tile is the sum of these rows, one per clean ride
+        select source_file, count(*) as rows
+        from marts.fct_trips
+        group by source_file
+        order by source_file""",
+    "tile_rejected_rows": """
+        -- the rejected tile is the sum of these rows, each rejected line has one first reason
+        select source_file, reject_reason, count(*) as rows
+        from marts.trip_rejects
+        group by source_file, reject_reason
+        order by source_file, rows desc, reject_reason""",
     "loaded_files": """
         select source_file, row_count, loaded_at from raw.load_log where kind = 'trips' order by source_file""",
 }
@@ -138,4 +208,22 @@ def dbt_test_results(target: Path) -> dict | None:
     if not p.exists():
         return None
     res = [r for r in json.loads(p.read_text())["results"] if r["unique_id"].startswith("test.")]
-    return {"total": len(res), "passed": sum(r["status"] == "pass" for r in res)}
+    by_status = {}
+    for r in res:
+        by_status[r["status"]] = by_status.get(r["status"], 0) + 1  # pass, fail, warn, error or skipped
+    return {
+        "total": len(res),
+        "passed": by_status.get("pass", 0),
+        "by_status": dict(sorted(by_status.items(), key=lambda kv: -kv[1])),  # most common first
+        "not_passed": sorted(r["unique_id"] for r in res if r["status"] != "pass"),  # names so a failure can be found
+    }
+
+
+# what each tile on top of the page is made from, the sql that breaks it down and what to add up
+TILES = {
+    "Raw rows loaded": ("tile_raw_rows", "Sum of row_count over the trip files in raw.load_log. "
+                        "The loader writes one load_log row per file with the lines it copied, nothing is cleaned yet."),
+    "Rides in fct_trips": ("tile_fct_rows", "Count of rows in marts.fct_trips, one per clean ride, split by the file it came from."),
+    "Rows rejected": ("tile_rejected_rows", "Count of rows in marts.trip_rejects, split by file and first failing rule. "
+                      "A line breaking two rules is counted once, under the earlier rule."),
+}

@@ -8,6 +8,7 @@ from conftest import Warehouse
 from pipeline.run import run_pipeline
 
 SHORTAGE = Path(__file__).parent / "fixtures" / "shortage"
+EDGE = Path(__file__).parent / "fixtures" / "month_edge"
 
 
 @pytest.fixture(scope="module")
@@ -49,7 +50,8 @@ def test_dbt_test_results(tmp_path):
     (tmp_path / "run_results.json").write_text(json.dumps({"results": [
         {"unique_id": "test.a", "status": "pass"}, {"unique_id": "test.b", "status": "fail"},
         {"unique_id": "model.x", "status": "success"}]}))
-    assert metrics.dbt_test_results(tmp_path) == {"total": 2, "passed": 1}
+    assert metrics.dbt_test_results(tmp_path) == {"total": 2, "passed": 1, "by_status": {"pass": 1, "fail": 1},
+                                                  "not_passed": ["test.b"]}  # the model row is not a test
 
 
 def test_net_flow_heatmap_query_by_hand(short):
@@ -137,3 +139,55 @@ def test_daily_trips_query_by_hand(sea):
     rain = f[f.is_rain_day]
     assert [(str(r.date_day.date()), r.trips) for r in rain.itertuples()] == [("2024-01-16", 1), ("2024-01-20", 0), ("2024-02-06", 1)]
     assert list(f[f.weather_type == "light"].date_day.dt.strftime("%m-%d")) == ["01-23"]  # light rain is not marked
+
+
+@pytest.fixture(scope="module")
+def edge(tmp_path_factory):
+    # two month fixture, the only reject is the february copy of j1
+    d = tmp_path_factory.mktemp("edge_app")
+    run_pipeline(EDGE, str(d / "e.duckdb"), full_refresh=True, target_path=d / "target")
+    return Warehouse(d / "e.duckdb")
+
+
+def test_reconciliation_by_file_on_two_months(edge):
+    f = metrics.run(str(edge.path), "reconciliation_by_file").frame
+    # january j1 j2 both kept, february f1 f2 kept and the j1 copy rejected, so 1 of 3 is 33.33 pct
+    assert [tuple(r) for r in f[["month", "raw_rows", "fct_rows", "rejected_rows", "unexplained_rows"]].values] == [
+        ("2024-01", 2, 2, 0, 0), ("2024-02", 3, 2, 1, 0)]
+    assert list(f.pct_rejected.round(4)) == [0.0, 33.3333]
+
+
+def test_reasons_by_month_fill_zero_months(edge):
+    f = metrics.run(str(edge.path), "rejects_by_reason_month").frame
+    # january has no duplicate but still gets its 0 cell
+    assert [tuple(r) for r in f[["month", "reject_reason", "rows"]].values] == [
+        ("2024-01", "duplicate_ride_id", 0), ("2024-02", "duplicate_ride_id", 1)]
+    assert list(f.pct_of_file.round(4)) == [0.0, 33.3333]
+
+
+def test_reasons_by_month_add_up_on_fixture(mini):
+    f = metrics.run(str(mini.path), "rejects_by_reason_month").frame
+    assert len(f) == 12 and set(f.month) == {"2024-01"}  # 12 reasons in one file
+    assert f.rows.sum() == 16 and f.iloc[0].reject_reason == "under_60_seconds" and f.iloc[0].rows == 3
+
+
+def test_rule_failures_on_fixture(mini):
+    f = metrics.run(str(mini.path), "rule_failures").frame.set_index("failed_rule")
+    # 12 rules in check order, p1 is under 60 s first and also outside the box, so 17 rule rows from 16 lines
+    assert len(f) == 12 and f.check_order.is_monotonic_increasing
+    assert f.rows_breaking.sum() == 17 and f.first_reason_rows.sum() == 16
+    assert tuple(f.loc["outside_bay_area", ["rows_breaking", "first_reason_rows", "hidden_by_earlier_rule"]]) == (3, 2, 1)
+    assert tuple(f.loc["under_60_seconds", ["rows_breaking", "first_reason_rows", "hidden_by_earlier_rule"]]) == (3, 3, 0)
+    assert round(f.loc["outside_bay_area", "pct_of_raw"], 3) == 13.636  # 3 / 22
+    assert metrics.run(str(mini.path), "multi_rule_rows").frame.rows[0] == 1
+
+
+def test_tile_breakdowns_add_up_to_the_tiles(mini, edge):
+    for w, raw, fct, rej in [(mini, 22, 6, 16), (edge, 5, 4, 1)]:
+        assert metrics.run(str(w.path), "tile_raw_rows").frame.rows.sum() == raw
+        assert metrics.run(str(w.path), "tile_fct_rows").frame.rows.sum() == fct
+        assert metrics.run(str(w.path), "tile_rejected_rows").frame.rows.sum() == rej
+    assert list(metrics.run(str(edge.path), "tile_fct_rows").frame.rows) == [2, 2]  # 2 kept in each file
+    r = metrics.run(str(edge.path), "tile_rejected_rows").frame
+    assert [tuple(x) for x in r.values] == [("202402-baywheels-tripdata.csv", "duplicate_ride_id", 1)]
+    assert set(metrics.TILES) == {"Raw rows loaded", "Rides in fct_trips", "Rows rejected"}
