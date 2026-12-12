@@ -1,0 +1,9 @@
+[project]
+name = "bay-wheels-dbt"
+version = "0.1.0"
+description = "dbt project on DuckDB that models public Bay Wheels trip data into a tested star schema"
+requires-python = ">=3.11"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"

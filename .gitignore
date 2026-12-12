@@ -1,0 +1,14 @@
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+# full downloads stay local, only the small extract in data/sample is committed
+data/raw/
+# the duckdb warehouse is rebuilt from the files
+*.duckdb
+*.duckdb.wal
+warehouse/target/
+warehouse/logs/
+warehouse/dbt_packages/
+logs/
+.jobmax_issues.json
