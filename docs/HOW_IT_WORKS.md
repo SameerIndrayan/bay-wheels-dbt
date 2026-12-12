@@ -239,6 +239,19 @@ The daily trips chart reads `mart_daily_trips`: the thin light line is trips per
 
 Both are checked with AppTest in `tests/test_app_page.py`. On the `cohort` fixture the triangle cells are the hand table in `tests/fixtures/README.md` (the January cohort of 3 stations is 100%, 33%, 67%, 67%; the February cohort shows "no rides" in March in the member view). On the `seasonality` fixture the chart has 38 days and 72 trips, no average for the first 27 days, 53/28 on 28 January, and dots on exactly 16 January, 20 January (0 trips) and 6 February, not on the light rain day 23 January. `tests/test_app_metrics.py` checks the two queries on the same fixtures.
 
+### Data-quality tab and the explain panel
+
+The page has two tabs. Analyses holds the charts above; Data quality holds the cleaning numbers that `docs/dq_report.md` also prints, but live from the warehouse the page points at:
+
+- **Reconciliation per file**: one row per trip file from `raw.load_log`, with the lines the loader copied, the rows of that file in `fct_trips`, the rows in `trip_rejects` and what is left (`raw - fct - rejected`). Both tables carry `source_file`, so the counts are joined on it. Unexplained must be 0 in every row; if it is not, a raw line got lost or counted twice between layers.
+- **Rejected rows by reason**: one bar per first failing rule.
+- **Rejected rows by reason and month**: a grid with a row per reason and a column per source file. The query crosses every reason with every file before counting, so a month where a reason never happened is a 0 cell, not a missing one. The color is the share of that file's lines, because a count alone would make the busy summer files look dirtier just for being bigger; the number written in the cell is the count.
+- **Every rule each rejected row breaks**: from `trip_rule_failures`, rows breaking each rule, how many were counted under it as first reason and how many were hidden by a rule checked earlier.
+
+The "Explain this number" panel sits under the four tiles. Pick a tile and it shows the SQL that breaks the tile down and the rows that come out: rows per file from the load log for raw rows, rows per file in `fct_trips`, rows per file and reason in `trip_rejects`. It adds the rows column up and says whether that matches the tile, which is computed by a different query (`row_reconciliation`), so the two act as a check on each other. The dbt tests tile is not SQL: it counts the results whose `unique_id` starts with `test.` in `run_results.json` and the panel lists them by status, plus the names of any that did not pass.
+
+`tests/test_app_metrics.py` checks the queries by hand on two fixtures. On `mini` (one file, 22 lines) the file row is 22 = 6 + 16 + 0, the grid has 12 reasons in one column adding up to 16, and P1 makes outside_bay_area 3 rows broken with 2 counted first and 1 hidden. On `month_edge` (two files) January is 2 = 2 + 0 and February 3 = 2 + 1, the one reject being the February copy of J1, so the grid is `duplicate_ride_id`: 0 in January and 1 (33.333% of 3 lines) in February. `tests/test_app_page.py` runs the page with AppTest on both fixtures and checks the tab names, the tables and grid cells shown, and for each tile that the explain rows add up to it (22, 6 and 16 on `mini`).
+
 ### Lineage panel
 
 Every `dbt build` writes `warehouse/target/manifest.json`, a big JSON file that describes every model, source, seed and test in the project. For each model it lists `depends_on.nodes`: the models and sources its SQL names with `ref()` and `source()`. That list is the lineage graph, and `app/lineage.py` only reads it, it never parses SQL.

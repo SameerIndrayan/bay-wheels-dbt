@@ -209,6 +209,14 @@ Lineage, from the `manifest.json` that `dbt build` writes. The page has a box to
 
 ![Lineage of fct_trips on the full 2024 build](docs/img/lineage_fct_trips.png)
 
+The page has two tabs, Analyses and Data quality. The Data quality tab shows the reconciliation per trip file (12 files, raw lines = rows in `fct_trips` + rejected rows in each, 0 unexplained), the rejects by reason, a grid of rejects by reason and source month, and the every-rule table from `trip_rule_failures`. The grid is colored by the share of each file, so months of different size compare: under_60_seconds is 2.00% to 2.58% of each file from January to May and 0.66% to 0.90% from June to December. All 44 duplicate_ride_id rows are in the June file and started on 31 May, between 18:28 and 23:59.
+
+![Rejected rows by reason and source month on the full 2024 build](docs/img/rejects_by_reason_month.png)
+
+Above the tabs, an "Explain this number" panel takes one of the top tiles and shows the SQL behind it and the rows it adds up from: the 12 load log rows for raw rows, kept rows per file for `fct_trips`, rows per file and reason for the rejects (46 rows on the full build), and the test count by status from `run_results.json` for the dbt tests. Under the table it says whether the rows add up to the tile; on the full build all three do (3,353,269, 3,297,278 and 55,991).
+
+![Explain this number panel open on the raw rows tile](docs/img/explain_panel.png)
+
 [docs/findings.md](docs/findings.md), written by `python -m quality.findings`, has one short finding per analysis with the query behind every number, so each one can be rerun with `python -m quality.findings --query <name>`.
 
 One finding from the cleaning: the 44 duplicate ride ids are rides that cross midnight on the last day of a month. They appear in both monthly files, once with milliseconds and once without, so counting the files naively double counts them.
