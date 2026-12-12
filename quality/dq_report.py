@@ -28,6 +28,26 @@ BY_MONTH = """
     where l.kind = 'trips'
     order by l.source_file"""
 
+# every rule each rejected line breaks, not only the first one, from the unpivoted flags
+BY_RULE = """
+    select failed_rule,
+           count(*) as n,
+           count(*) filter (where is_first_reason) as n_first
+    from marts.trip_rule_failures
+    group by failed_rule
+    order by n desc, min(rule_order)"""
+
+# lines that break more than one rule, counted once each by taking their first reason row
+MULTI_RULE = "select count(*) from marts.trip_rule_failures where is_first_reason and rules_failed > 1"
+
+# which first reason hides which other rule
+OVERLAP = """
+    select reject_reason, failed_rule, count(*) as n
+    from marts.trip_rule_failures
+    where not is_first_reason
+    group by 1, 2
+    order by n desc, 1, 2"""
+
 REASON_BY_MONTH = """
     select source_file, reject_reason, count(*) as n
     from marts.trip_rejects
@@ -53,6 +73,9 @@ def collect(db_path) -> dict:
         reasons = con.execute(BY_REASON).fetchall()
         months = con.execute(BY_MONTH).fetchall()
         cells = con.execute(REASON_BY_MONTH).fetchall()
+        rules = con.execute(BY_RULE).fetchall()
+        multi = con.execute(MULTI_RULE).fetchone()[0]
+        overlap = con.execute(OVERLAP).fetchall()
         examples = con.execute(EXAMPLES).fetchall()
     finally:
         con.close()
@@ -62,6 +85,9 @@ def collect(db_path) -> dict:
         "rejected_rows": rej,
         "unexplained_rows": raw - fct - rej,  # should always be 0, dbt test assert_raw_reconciles checks the same per file
         "by_reason": {r: n for r, n in reasons},  # keeps the most-rejected-first order
+        "by_rule": {r: {"rows": n, "first_reason": k} for r, n, k in rules},  # most broken rule first
+        "multi_rule_rows": multi,
+        "overlap": [{"counted_under": a, "also_breaks": b, "rows": n} for a, b, n in overlap],
         "by_month": [
             {"month": m, "source_file": f, "raw_rows": n, "fct_rows": k, "rejected_rows": j}
             for m, f, n, k, j in months
@@ -116,6 +142,27 @@ def render(d: dict) -> str:
     for r, n in d["by_reason"].items():
         out.append(f"| {r} | {n:,} | {pct(n, raw)} | {pct(n, d['rejected_rows'])} |")
     out.append(f"| **total** | **{d['rejected_rows']:,}** | **{pct(d['rejected_rows'], raw)}** | {pct(d['rejected_rows'], d['rejected_rows'])} |")
+
+    rule_hits = sum(v["rows"] for v in d["by_rule"].values())
+    out += [
+        "",
+        "## Every rule each rejected row breaks",
+        "",
+        "The table above counts each row once, under its first failing rule, so a row that breaks a later rule too "
+        "is invisible under that later rule. This table counts a row under every rule it breaks "
+        "(from `marts.trip_rule_failures`), so the rows column can add up to more than the rejected total.",
+        "",
+        f"{d['multi_rule_rows']:,} of {d['rejected_rows']:,} rejected rows break more than one rule, "
+        f"{rule_hits:,} rule failures in all.",
+        "",
+        "| Rule | Rows breaking it | % of raw | Counted as first reason | Hidden by an earlier rule |",
+        "|---|---:|---:|---:|---:|",
+    ]
+    for r, v in d["by_rule"].items():
+        out.append(f"| {r} | {v['rows']:,} | {pct(v['rows'], raw)} | {v['first_reason']:,} | {v['rows'] - v['first_reason']:,} |")
+    if d["overlap"]:
+        out += ["", "Where the overlap is:", "", "| Counted under (first reason) | Also breaks | Rows |", "|---|---|---:|"]
+        out += [f"| {o['counted_under']} | {o['also_breaks']} | {o['rows']:,} |" for o in d["overlap"]]
 
     out += [
         "",
