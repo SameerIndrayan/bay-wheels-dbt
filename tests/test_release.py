@@ -1,5 +1,7 @@
 import json
+import subprocess
 
+import pipeline.release
 from pipeline.release import (CHANGELOG, DBT_PROJECT, FULL, PYPROJECT, SAMPLE, check, dbt_version, newest_release,
                               pyproject_version, release_section, results_lines, tag_version)
 
@@ -106,8 +108,26 @@ def test_results_found_only_under_their_heading():
 
 
 def test_the_repo_release_is_consistent():
-    tagged = tag_version("v1.0.0")  # none on a clone without tags
+    tagged = tag_version("v1.0.0")  # none on a clone without tags or when the tag is on another commit
     msgs = check(CHANGELOG.read_text(), PYPROJECT.read_text(), DBT_PROJECT.read_text(),
                  json.loads(FULL.read_text()), json.loads(SAMPLE.read_text()), tagged)
     assert msgs == []
     assert newest_release(CHANGELOG.read_text())[0] == "1.0.0"
+
+
+def test_tag_only_checked_on_the_tagged_commit(tmp_path, monkeypatch):
+    monkeypatch.setattr(pipeline.release, "REPO", tmp_path)  # a throwaway repo instead of this one
+    def g(*a):
+        subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@t", *a], cwd=tmp_path, check=True, capture_output=True)
+    g("init", "-q")
+    (tmp_path / "pyproject.toml").write_text('[project]\nversion = "0.1.0"\n')
+    g("add", ".")
+    g("commit", "-q", "-m", "old")
+    assert tag_version("v1.0.0") is None  # no tag yet
+    g("tag", "-a", "v1.0.0", "-m", "cut before the bump")
+    assert tag_version("v1.0.0") == "0.1.0"  # tag on head holding the old version, check() flags it
+    (tmp_path / "pyproject.toml").write_text('[project]\nversion = "1.0.0"\n')
+    g("commit", "-q", "-am", "bump")
+    assert tag_version("v1.0.0") is None  # head moved past the tag, a branch build does not judge it
+    g("tag", "-f", "v1.0.0")
+    assert tag_version("v1.0.0") == "1.0.0"  # light tag moved onto the bump

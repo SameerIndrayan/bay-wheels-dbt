@@ -77,10 +77,22 @@ def results_lines(full: dict, sample: dict) -> list[str]:
     ]
 
 
+def git(*args: str) -> str | None:
+    r = subprocess.run(["git", *args], cwd=REPO, capture_output=True, text=True)
+    return r.stdout.strip() if r.returncode == 0 else None  # none when git fails, eg no such tag
+
+
+def tag_commit(tag: str) -> str | None:
+    return git("rev-parse", "--verify", "--quiet", f"{tag}^{{commit}}")  # the commit an annotated or light tag points at
+
+
 def tag_version(tag: str) -> str | None:
-    """pyproject version at a git tag, none when the tag does not exist"""
-    r = subprocess.run(["git", "show", f"{tag}:pyproject.toml"], cwd=REPO, capture_output=True, text=True)
-    return pyproject_version(r.stdout) if r.returncode == 0 else None
+    """pyproject version at a git tag, none when the tag does not exist or sits on another commit than head"""
+    at = tag_commit(tag)
+    if at is None or at != git("rev-parse", "HEAD"):  # a branch or pr build is not the tagged release so its tag is not ours to judge
+        return None
+    out = git("show", f"{tag}:pyproject.toml")
+    return None if out is None else pyproject_version(out)
 
 
 def check(changelog: str, pyproject: str, dbt_project: str, full: dict, sample: dict,
@@ -117,7 +129,9 @@ def main() -> int:
     msgs = check(changelog, PYPROJECT.read_text(), DBT_PROJECT.read_text(),
                  json.loads(FULL.read_text()), json.loads(SAMPLE.read_text()), tagged)
     if rel:
-        print(f"release {rel[0]} dated {rel[1]}, tag v{rel[0]}: {'present' if tagged else 'not found'}")
+        at = tag_commit(f"v{rel[0]}")
+        where = "not found" if at is None else "on this commit" if tagged else f"on {at[:7]}, not this commit, not checked"
+        print(f"release {rel[0]} dated {rel[1]}, tag v{rel[0]}: {where}")
     for m in msgs:
         print(f"problem: {m}")
     return 1 if msgs else 0
