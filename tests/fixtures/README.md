@@ -25,7 +25,7 @@ Station hours in `fct_station_hour`: a trip is out at the hour it started and in
 
 ## month_edge
 
-Four clean trips in two monthly files, written to test the incremental `fct_station_hour` on a month boundary:
+Four clean trips and one duplicate in two monthly files, written to test the incremental `fct_station_hour` and `int_trips_validated` on a month boundary:
 
 | ride_id | file | trip |
 |---|---|---|
@@ -33,8 +33,11 @@ Four clean trips in two monthly files, written to test the incremental `fct_stat
 | J2 | 202401 | TS-B 2024-01-31 10:00 to TS-A 10:20 |
 | F1 | 202402 | TS-B 2024-02-01 00:20 to TS-A 00:45 |
 | F2 | 202402 | TS-A 2024-02-01 09:00 to TS-B 09:15 |
+| J1 | 202402 | the January ride again, with milliseconds (23:50:00.412 to 00:10:00.388) |
 
 TS-B at 2024-02-01 00:00 gets J1 docking (January file) and F1 leaving (February file). Loading January alone gives that hour 0 out and 1 in; adding February must make it 1 out and 1 in, not 1 out and 0 in. The full table of 7 station hours is in `tests/test_incremental.py`.
+
+The second J1 is how the real files publish a ride that crosses midnight at a month end. It is `ride_id_copy` 2 and rejected as `duplicate_ride_id` (its only failed rule), so it adds no station hour. When February is added on its own, the first J1 is not in the new file at all, so the incremental validation only gets this right if it looks the new ride ids up in the rows it already validated.
 
 ## shortage
 
