@@ -1,5 +1,7 @@
 # bay-wheels-dbt
 
+[![ci](https://github.com/SameerIndrayan/bay-wheels-dbt/actions/workflows/ci.yml/badge.svg)](https://github.com/SameerIndrayan/bay-wheels-dbt/actions/workflows/ci.yml)
+
 A dbt project on DuckDB that loads the public Bay Wheels bike-share trip files for 2024, cleans them with stated rules, and models them into a tested star schema. A small Streamlit page with Plotly charts shows the results and the SQL behind each number.
 
 ![Streamlit page built from the full 2024 files](docs/img/app_overview.png)
@@ -427,6 +429,24 @@ python scripts/screenshot.py
 `pipeline.run` writes `warehouse/bay_wheels.duckdb`. To use dbt directly: `cd warehouse && BAY_WHEELS_DB=$PWD/bay_wheels.duckdb dbt build --profiles-dir .`
 
 [docs/HOW_IT_WORKS.md](docs/HOW_IT_WORKS.md) explains the layers, the star schema, the incremental logic and every test.
+
+## What I learned
+
+- **Make the row counts a test, not a report.** Writing raw rows = fact rows + rejected rows per file as a dbt test is what surfaced the 44 duplicate ride ids: rides crossing midnight at a month end are published in both monthly files. Counting each file on its own would never have shown them.
+- **One reason per row hides overlap.** A single ordered reject reason keeps the counts adding up, but it understates later rules: same_station_under_2_min is the first reason for 10,878 rows and is broken by 42,244. Keeping both views (`trip_rejects` and `trip_rule_failures`) answers both questions.
+- **Incremental is not automatically fast.** Making `int_trips_validated` incremental cut a new month's `dbt build` from 5.08 s to 4.57 s in a single run, less than I expected, and in the 3-round rerun a build with no new data still takes 4.62 s against 5.00 s for a new month. On this size of data most of the time is dbt start-up, the tests and the marts rebuilt as tables, so the benchmark needed a no-op run to show that.
+- **Window functions need a complete series.** A 28-day moving average with `ROWS BETWEEN 27 PRECEDING` is only 28 days if every day has a row, so it runs on a date spine. The running net flow is a sum, so missing station hours count as zero and it stays exact.
+- **A plain comparison mixes causes.** Rain days have 46.5% fewer trips than dry days, but most rain falls in the quiet months; comparing within month and weekday type gives 37.4%.
+- **Docs drift unless something checks them.** The README numbers, both diagrams, the dbt column descriptions (17 were missing) and the changelog are each checked by a script that fails CI when they no longer match the code or the data.
+
+## Next steps
+
+- Use historical GBFS snapshots instead of today's feed, so station capacity and the shortage hours match 2024.
+- Add a public holiday flag to `dim_date` and take holidays out of the seasonality and rain comparisons.
+- Load 2023 and 2025 to get year over year month indexes and test the incremental build across a year boundary.
+- Use hourly weather so a rain day is one where it rained during riding hours, not just over 2 mm in the day.
+- Handle the ambiguous daylight-saving hour in November instead of leaving local times uncorrected.
+- Run the same dbt project on a cloud warehouse adapter to see which models and timings change off a laptop.
 
 ## Limitations
 
