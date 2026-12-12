@@ -67,6 +67,16 @@ def top_stations(db, n=10):
     return [dict(zip(["rank", "code", "name", "trips_started", "share_pct"], r)) for r in rows]
 
 
+STATION_HOUR = "select station_code, hour_start, trips_out, trips_in, source_months from marts.fct_station_hour order by 1, 2"
+
+
+def station_hour(db) -> dict:
+    # size of the station hour fact and how many hours sit on a month boundary
+    rows, outs, ins, shared = q(db, """select count(*), sum(trips_out), sum(trips_in), count(*) filter (where len(source_months) > 1)
+                                       from marts.fct_station_hour""")[0]
+    return {"rows": rows, "trips_out": int(outs), "trips_in": int(ins), "rows_from_two_source_months": shared}
+
+
 def run(src: Path, workdir: Path) -> dict:
     months = [TRIP_FILE.match(p.name).group(1) for p in trip_files(src)]
     if len(months) < 2:
@@ -84,14 +94,20 @@ def run(src: Path, workdir: Path) -> dict:
     load_all(src, str(inc), replace=True, months=months[:-1])
     run_dbt(["build", "--full-refresh"], str(inc), target)
     before = q(inc, "select count(*) from marts.fct_trips")[0][0]
+    hours_before = q(inc, "select count(*) from marts.fct_station_hour")[0][0]
     _, inc_load_s = timed(lambda: load_all(src, str(inc), months=months))
     _, inc_s = timed(lambda: run_dbt(["build"], str(inc), target))
     after = q(inc, "select count(*) from marts.fct_trips")[0][0]
+    hours_after = q(inc, "select count(*) from marts.fct_station_hour")[0][0]
+    # station hours the new month touched, these were rebuilt from every month
+    new_month = f"{months[-1][:4]}-{months[-1][4:]}-01"
+    hours_rebuilt = q(inc, f"select count(*) from marts.fct_station_hour where list_contains(source_months, date '{new_month}')")[0][0]
 
     # 3 no new file, the fact table should not change
     _, noop_s = timed(lambda: run_dbt(["build"], str(inc), target))
     after_noop = q(inc, "select count(*) from marts.fct_trips")[0][0]
     same = q(inc, "select count(*) from marts.fct_trips")[0][0] == q(full, "select count(*) from marts.fct_trips")[0][0]
+    hours_same = q(inc, STATION_HOUR) == q(full, STATION_HOUR)
 
     out.update({
         "source": str(src),
@@ -107,7 +123,11 @@ def run(src: Path, workdir: Path) -> dict:
         "incremental": {
             "fct_rows_before": before, "fct_rows_inserted_for_new_month": after - before,
             "fct_rows_inserted_on_noop_run": after_noop - after, "matches_full_refresh_row_count": same,
+            "station_hour_rows_before": hours_before, "station_hour_rows_rebuilt_for_new_month": hours_rebuilt,
+            "station_hour_rows_added_for_new_month": hours_after - hours_before,
+            "station_hour_matches_full_refresh_row_for_row": hours_same,
         },
+        "station_hour": station_hour(full),
         "quality": quality(full),
         "top_stations": top_stations(full),
     })

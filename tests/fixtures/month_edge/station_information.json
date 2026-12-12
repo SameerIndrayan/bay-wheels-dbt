@@ -1,0 +1,6 @@
+{"last_updated": 0, "data": {"stations": [
+ {"station_id": "uuid-a", "short_name": "TS-A", "name": "Test A", "lat": 37.7749, "lon": -122.4194, "capacity": 10, "region_id": "3"},
+ {"station_id": "uuid-b", "short_name": "TS-B", "name": "Test B", "lat": 37.7849, "lon": -122.4194, "capacity": 15, "region_id": "3"},
+ {"station_id": "uuid-c", "short_name": "TS-C", "name": "Test C", "lat": 37.7600, "lon": -122.4100, "capacity": 20, "region_id": "3"},
+ {"station_id": "uuid-x", "short_name": null, "name": "No Code Hub", "lat": 37.7, "lon": -122.4, "capacity": 5, "region_id": "3"}
+]}}

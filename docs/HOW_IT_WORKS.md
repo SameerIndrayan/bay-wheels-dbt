@@ -99,10 +99,24 @@ Natural keys (the codes themselves) are used instead of generated surrogate ids 
 
 So adding January 2025 only processes January 2025. `unique_key='ride_id'` with `delete+insert` means a re-processed ride replaces its old row instead of duplicating it. `tests/test_incremental.py` checks that building month by month gives exactly the same table as one full rebuild.
 
+### Station hours, incremental with a month boundary
+
+`fct_station_hour` has one row per station and clock hour (for example TS-B, 2024-01-02 08:00) with `trips_out` (clean trips that started there that hour), `trips_in` (clean trips that were docked there that hour) and `net_flow = trips_in - trips_out`. Negative net flow means the station lost bikes that hour, which is what a rebalancing crew cares about. A ride from 8:50 to 9:05 is out in the 8:00 hour at its start station and in in the 9:00 hour at its end station, because that is when the dock emptied and when it filled. Dockless ends are left out: a bike left on the street did not take or give a dock.
+
+It is built in two steps. `int_station_hourly_flows` (a view) turns every clean trip into two events, an out at the start station and an in at the end station, with `union all`, and counts them per station, hour and source month. `fct_station_hour` adds up the source months into one row per station and hour.
+
+Loading it one month at a time is harder than for `fct_trips` because a station hour can get trips from two files. A ride in the January file that ends at 00:10 on 1 February counts in the 1 February 00:00 hour, and the February file adds rides that start in that same hour. If the incremental run only counted February's trips and replaced the row, the January ride would be lost. So the incremental run:
+
+1. finds the months not in the table yet (each row keeps `source_months`, the list of months whose trips it counts),
+2. finds every station hour those months touch,
+3. rebuilds just those station hours from all months, and `delete+insert` on `unique_key=['station_code', 'hour_start']` swaps the old rows for the new ones.
+
+On the full 2024 build 102 station hours get trips from two files, all within a day of a month boundary: 72 on the last day of a month (mostly late evening, because the later file also publishes rides that started before midnight) and 30 on the first. `tests/fixtures/month_edge/` is a four-trip, two-file fixture built around exactly that case, and the test checks that the edge hour goes from 0 out and 1 in after January to 1 out and 1 in after February, and that the whole table equals a full rebuild.
+
 ## The tests
 
 - **Generic dbt tests** in the `.yml` files: `unique` and `not_null` on every key, `relationships` (every key in the fact exists in its dimension), `accepted_values` (rider type is member or casual).
-- **Singular dbt tests** in `warehouse/tests/`: a SQL query that should return zero rows. If it returns rows, the test fails and those rows are the evidence. Four check that no impossible trip reaches the fact table. `assert_raw_reconciles` checks, per source file, raw rows = fact rows + rejected rows. `assert_station_demand_shares_sum_to_one` checks the window function maths. `assert_rule_failures_match_rejects` checks, per source file, that the first-reason rows in `trip_rule_failures` equal `trip_rejects` and that its row count equals the sum of `rules_failed`.
+- **Singular dbt tests** in `warehouse/tests/`: a SQL query that should return zero rows. If it returns rows, the test fails and those rows are the evidence. Four check that no impossible trip reaches the fact table. `assert_raw_reconciles` checks, per source file, raw rows = fact rows + rejected rows. `assert_station_demand_shares_sum_to_one` checks the window function maths. `assert_rule_failures_match_rejects` checks, per source file, that the first-reason rows in `trip_rule_failures` equal `trip_rejects` and that its row count equals the sum of `rules_failed`. `assert_station_hour_unique` checks there is one row per (station_code, hour_start), and `assert_station_hour_matches_trips` checks, per station, that the outs and ins in `fct_station_hour` add up to the station starts and ends in `fct_trips`; a wrong incremental run that dropped or double counted a boundary hour fails one of the two.
 - **pytest** in `tests/`: runs the whole pipeline on `tests/fixtures/mini/`, 22 made-up trips each built to hit one rule, and compares results with answers worked out by hand (for example 0.01 degree of latitude is 1.112 km, and 2024-01-03 with 6.2 mm of rain is a rain day while 2024-01-02 with 0 mm is dry). It also tests the download manifest, the loader's handling of new columns, the incremental logic on the real extract, and the Streamlit page.
 
 ## The data-quality report
