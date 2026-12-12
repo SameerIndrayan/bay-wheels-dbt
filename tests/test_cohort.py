@@ -5,6 +5,7 @@ from pathlib import Path
 import pytest
 
 from conftest import Warehouse
+from bench.benchmark import cohorts
 from pipeline.run import run_pipeline
 
 COHORT = Path(__file__).parent / "fixtures" / "cohort"
@@ -70,3 +71,14 @@ def test_mini_fixture_is_one_cohort(mini):
     # the mini fixture only has january 2 and 3, so every station is in the january cohort and there is no month 1
     assert mini.q("""select cohort_month::varchar, months_since_first, cohort_stations, active_stations
                      from marts.mart_station_cohort_retention""") == [("2024-01-01", 0, 3, 3)]
+
+
+def test_benchmark_cohort_rows(coh):
+    # same triangle in the wide form the benchmark writes, ts-b ts-c ts-n are the 3 station months after a gap
+    got = cohorts(coh.path)
+    assert (got["station_months"], got["station_months_after_a_gap"]) == (11, 3)
+    assert [tuple(r.values()) for r in got["triangle"]] == [
+        ("2024-01", 3, 0.3333, 0.6667, 0.6667, 0.5, 0.3333),
+        ("2024-02", 1, 0.0, 1.0, None, 0.6667, None),
+        ("2024-03", 1, 0.0, None, None, 0.0, None),
+    ]
