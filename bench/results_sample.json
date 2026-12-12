@@ -1,0 +1,127 @@
+{
+  "tests": {
+    "tests_total": 47,
+    "tests_passed": 47
+  },
+  "docs": {
+    "mart_columns": 64,
+    "mart_columns_described": 64
+  },
+  "source": "data/sample",
+  "months": [
+    "202405",
+    "202406"
+  ],
+  "machine": "Darwin arm64, python 3.12.14, duckdb 2.0.1",
+  "timings_seconds": {
+    "load_raw_all_months": 0.118,
+    "dbt_build_full_refresh": 3.363,
+    "load_raw_one_new_month": 0.073,
+    "dbt_build_incremental_one_new_month": 2.669,
+    "dbt_build_no_new_data": 2.711
+  },
+  "incremental": {
+    "fct_rows_before": 5672,
+    "fct_rows_inserted_for_new_month": 6034,
+    "fct_rows_inserted_on_noop_run": 0,
+    "matches_full_refresh_row_count": true
+  },
+  "quality": {
+    "raw_rows": 11892,
+    "fct_rows": 11706,
+    "rejected_rows": 186,
+    "unexplained_rows": 0,
+    "rejected_pct": 1.564,
+    "rejects_by_reason": {
+      "under_60_seconds": {
+        "rows": 140,
+        "pct_of_raw": 1.177
+      },
+      "same_station_under_2_min": {
+        "rows": 41,
+        "pct_of_raw": 0.345
+      },
+      "duplicate_ride_id": {
+        "rows": 3,
+        "pct_of_raw": 0.025
+      },
+      "over_24_hours": {
+        "rows": 2,
+        "pct_of_raw": 0.017
+      }
+    },
+    "dockless_start_rows_kept": 635
+  },
+  "top_stations": [
+    {
+      "rank": 1,
+      "code": "SF-E29-2",
+      "name": "Market St at Steuart St",
+      "trips_started": 135,
+      "share_pct": 1.22
+    },
+    {
+      "rank": 2,
+      "code": "SF-J23-1",
+      "name": "Market St at 10th St",
+      "trips_started": 111,
+      "share_pct": 1.0
+    },
+    {
+      "rank": 3,
+      "code": "SF-J29",
+      "name": "San Francisco Caltrain Station - Townsend St",
+      "trips_started": 110,
+      "share_pct": 0.99
+    },
+    {
+      "rank": 4,
+      "code": "SF-K20",
+      "name": "Pierce St at Haight St",
+      "trips_started": 105,
+      "share_pct": 0.95
+    },
+    {
+      "rank": 5,
+      "code": "SF-G27",
+      "name": "Powell St BART North",
+      "trips_started": 98,
+      "share_pct": 0.89
+    },
+    {
+      "rank": 6,
+      "code": "SF-F28-2",
+      "name": "Montgomery St BART",
+      "trips_started": 93,
+      "share_pct": 0.84
+    },
+    {
+      "rank": 6,
+      "code": "SF-P30",
+      "name": "22nd St Caltrain Station",
+      "trips_started": 93,
+      "share_pct": 0.84
+    },
+    {
+      "rank": 8,
+      "code": "SF-A22",
+      "name": "North Point St at Polk St",
+      "trips_started": 92,
+      "share_pct": 0.83
+    },
+    {
+      "rank": 9,
+      "code": "SF-E29-1",
+      "name": "San Francisco Ferry Building",
+      "trips_started": 90,
+      "share_pct": 0.81
+    },
+    {
+      "rank": 10,
+      "code": "SF-J30",
+      "name": "3rd St at King St",
+      "trips_started": 79,
+      "share_pct": 0.71
+    }
+  ]
+}

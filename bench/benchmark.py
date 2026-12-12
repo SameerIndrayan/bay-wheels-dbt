@@ -1,0 +1,132 @@
+"""measure the pipeline: run times for full refresh, incremental and no-op runs, plus the data quality numbers"""
+
+import argparse
+import json
+import platform
+import tempfile
+import time
+from pathlib import Path
+
+import duckdb
+
+from extract.load_raw import TRIP_FILE, load_all, trip_files
+from pipeline.run import run_dbt
+
+
+def q(db, sql):
+    con = duckdb.connect(str(db), read_only=True)
+    try:
+        return con.execute(sql).fetchall()
+    finally:
+        con.close()
+
+
+def timed(fn):
+    t = time.perf_counter()
+    out = fn()
+    return out, round(time.perf_counter() - t, 3)
+
+
+def test_counts(target: Path) -> dict:
+    # dbt writes one result per node, tests have unique ids starting with test.
+    res = json.loads((target / "run_results.json").read_text())["results"]
+    tests = [r for r in res if r["unique_id"].startswith("test.")]
+    return {"tests_total": len(tests), "tests_passed": sum(r["status"] == "pass" for r in tests)}
+
+
+def mart_doc_coverage(db, target: Path) -> dict:
+    # documented columns from the dbt manifest vs real columns in the marts schema
+    manifest = json.loads((target / "manifest.json").read_text())
+    documented = {}
+    for node in manifest["nodes"].values():
+        if node["resource_type"] == "model" and node["schema"] == "marts":
+            documented[node["name"]] = {c for c, v in node["columns"].items() if v.get("description")}
+    real = q(db, "select table_name, column_name from information_schema.columns where table_schema = 'marts'")
+    cols = [(t, c) for t, c in real if t in documented]
+    covered = sum(c in documented[t] for t, c in cols)
+    return {"mart_columns": len(cols), "mart_columns_described": covered}
+
+
+def quality(db) -> dict:
+    raw = q(db, "select coalesce(sum(row_count), 0) from raw.load_log where kind = 'trips'")[0][0]
+    fct = q(db, "select count(*) from marts.fct_trips")[0][0]
+    rej = q(db, "select count(*) from marts.trip_rejects")[0][0]
+    reasons = q(db, "select reject_reason, count(*) from marts.trip_rejects group by 1 order by 2 desc")
+    dockless = q(db, "select count(*) filter (where is_dockless_start) from marts.fct_trips")[0][0]
+    return {
+        "raw_rows": raw, "fct_rows": fct, "rejected_rows": rej, "unexplained_rows": raw - fct - rej,
+        "rejected_pct": round(100 * rej / raw, 3) if raw else None,
+        "rejects_by_reason": {r: {"rows": n, "pct_of_raw": round(100 * n / raw, 3)} for r, n in reasons},
+        "dockless_start_rows_kept": dockless,
+    }
+
+
+def top_stations(db, n=10):
+    rows = q(db, f"""select demand_rank, station_code, station_name, trips_started, round(100 * share_of_starts, 2)
+                     from marts.mart_station_demand order by demand_rank, station_code limit {n}""")
+    return [dict(zip(["rank", "code", "name", "trips_started", "share_pct"], r)) for r in rows]
+
+
+def run(src: Path, workdir: Path) -> dict:
+    months = [TRIP_FILE.match(p.name).group(1) for p in trip_files(src)]
+    if len(months) < 2:
+        raise SystemExit("need at least two monthly files to time an incremental run")
+    target = workdir / "target"
+
+    # 1 full refresh of every month
+    full = workdir / "full.duckdb"
+    _, load_s = timed(lambda: load_all(src, str(full), replace=True))
+    _, full_s = timed(lambda: run_dbt(["build", "--full-refresh"], str(full), target))
+    out = {"tests": test_counts(target), "docs": mart_doc_coverage(full, target)}
+
+    # 2 incremental: build all but the last month, then add the last month
+    inc = workdir / "inc.duckdb"
+    load_all(src, str(inc), replace=True, months=months[:-1])
+    run_dbt(["build", "--full-refresh"], str(inc), target)
+    before = q(inc, "select count(*) from marts.fct_trips")[0][0]
+    _, inc_load_s = timed(lambda: load_all(src, str(inc), months=months))
+    _, inc_s = timed(lambda: run_dbt(["build"], str(inc), target))
+    after = q(inc, "select count(*) from marts.fct_trips")[0][0]
+
+    # 3 no new file, the fact table should not change
+    _, noop_s = timed(lambda: run_dbt(["build"], str(inc), target))
+    after_noop = q(inc, "select count(*) from marts.fct_trips")[0][0]
+    same = q(inc, "select count(*) from marts.fct_trips")[0][0] == q(full, "select count(*) from marts.fct_trips")[0][0]
+
+    out.update({
+        "source": str(src),
+        "months": months,
+        "machine": f"{platform.system()} {platform.machine()}, python {platform.python_version()}, duckdb {duckdb.__version__}",
+        "timings_seconds": {
+            "load_raw_all_months": load_s,
+            "dbt_build_full_refresh": full_s,
+            "load_raw_one_new_month": inc_load_s,
+            "dbt_build_incremental_one_new_month": inc_s,
+            "dbt_build_no_new_data": noop_s,
+        },
+        "incremental": {
+            "fct_rows_before": before, "fct_rows_inserted_for_new_month": after - before,
+            "fct_rows_inserted_on_noop_run": after_noop - after, "matches_full_refresh_row_count": same,
+        },
+        "quality": quality(full),
+        "top_stations": top_stations(full),
+    })
+    return out
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(description=__doc__)
+    ap.add_argument("--src", default="data/sample", type=Path)
+    ap.add_argument("--out", type=Path, help="write results json here")
+    args = ap.parse_args(argv)
+    with tempfile.TemporaryDirectory() as tmp:
+        res = run(args.src, Path(tmp))
+    text = json.dumps(res, indent=2)
+    print(text)
+    if args.out:
+        args.out.parent.mkdir(parents=True, exist_ok=True)
+        args.out.write_text(text + "\n")
+
+
+if __name__ == "__main__":
+    main()

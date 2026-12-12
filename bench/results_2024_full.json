@@ -1,0 +1,153 @@
+{
+  "tests": {
+    "tests_total": 47,
+    "tests_passed": 47
+  },
+  "docs": {
+    "mart_columns": 64,
+    "mart_columns_described": 64
+  },
+  "source": "data/raw",
+  "months": [
+    "202401",
+    "202402",
+    "202403",
+    "202404",
+    "202405",
+    "202406",
+    "202407",
+    "202408",
+    "202409",
+    "202410",
+    "202411",
+    "202412"
+  ],
+  "machine": "Darwin arm64, python 3.12.14, duckdb 2.0.1",
+  "timings_seconds": {
+    "load_raw_all_months": 5.21,
+    "dbt_build_full_refresh": 4.914,
+    "load_raw_one_new_month": 0.64,
+    "dbt_build_incremental_one_new_month": 3.462,
+    "dbt_build_no_new_data": 3.362
+  },
+  "incremental": {
+    "fct_rows_before": 3080918,
+    "fct_rows_inserted_for_new_month": 216360,
+    "fct_rows_inserted_on_noop_run": 0,
+    "matches_full_refresh_row_count": true
+  },
+  "quality": {
+    "raw_rows": 3353269,
+    "fct_rows": 3297278,
+    "rejected_rows": 55991,
+    "unexplained_rows": 0,
+    "rejected_pct": 1.67,
+    "rejects_by_reason": {
+      "under_60_seconds": {
+        "rows": 44133,
+        "pct_of_raw": 1.316
+      },
+      "same_station_under_2_min": {
+        "rows": 10878,
+        "pct_of_raw": 0.324
+      },
+      "over_24_hours": {
+        "rows": 891,
+        "pct_of_raw": 0.027
+      },
+      "duplicate_ride_id": {
+        "rows": 44,
+        "pct_of_raw": 0.001
+      },
+      "end_before_start": {
+        "rows": 39,
+        "pct_of_raw": 0.001
+      },
+      "missing_end_location": {
+        "rows": 3,
+        "pct_of_raw": 0.0
+      },
+      "outside_bay_area": {
+        "rows": 2,
+        "pct_of_raw": 0.0
+      },
+      "unknown_bike_type": {
+        "rows": 1,
+        "pct_of_raw": 0.0
+      }
+    },
+    "dockless_start_rows_kept": 163140
+  },
+  "top_stations": [
+    {
+      "rank": 1,
+      "code": "SF-E29-2",
+      "name": "Market St at Steuart St",
+      "trips_started": 38807,
+      "share_pct": 1.24
+    },
+    {
+      "rank": 2,
+      "code": "SF-J29",
+      "name": "San Francisco Caltrain Station - Townsend St",
+      "trips_started": 32006,
+      "share_pct": 1.02
+    },
+    {
+      "rank": 3,
+      "code": "SF-G27",
+      "name": "Powell St BART North",
+      "trips_started": 29467,
+      "share_pct": 0.94
+    },
+    {
+      "rank": 4,
+      "code": "SF-J23-1",
+      "name": "Market St at 10th St",
+      "trips_started": 27791,
+      "share_pct": 0.89
+    },
+    {
+      "rank": 5,
+      "code": "SF-F28-2",
+      "name": "Montgomery St BART",
+      "trips_started": 27778,
+      "share_pct": 0.89
+    },
+    {
+      "rank": 6,
+      "code": "SF-E29-1",
+      "name": "San Francisco Ferry Building",
+      "trips_started": 24382,
+      "share_pct": 0.78
+    },
+    {
+      "rank": 7,
+      "code": "SF-K20",
+      "name": "Pierce St at Haight St",
+      "trips_started": 22759,
+      "share_pct": 0.73
+    },
+    {
+      "rank": 8,
+      "code": "SF-P30",
+      "name": "22nd St Caltrain Station",
+      "trips_started": 22450,
+      "share_pct": 0.72
+    },
+    {
+      "rank": 9,
+      "code": "SF-J18",
+      "name": "Grove St at Divisadero St",
+      "trips_started": 22401,
+      "share_pct": 0.71
+    },
+    {
+      "rank": 10,
+      "code": "SF-GGP-03",
+      "name": "8th Ave at JFK Dr",
+      "trips_started": 22225,
+      "share_pct": 0.71
+    }
+  ]
+}
