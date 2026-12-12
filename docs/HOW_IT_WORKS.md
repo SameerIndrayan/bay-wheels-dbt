@@ -27,7 +27,7 @@ dbt is a tool that runs SQL `select` statements in the right order and saves eac
 ## The layers
 
 1. **staging** (views): one model per source. Rename columns, cast types (`try_cast` returns null instead of crashing on bad values), pull rows out of the JSON documents. No rows are removed.
-2. **intermediate** (views): `int_trips_validated` adds one true/false column per cleaning rule and then `reject_reason`, which is the *first* rule the row fails. Using the first rule means every bad row is counted exactly once, so the reject counts add up.
+2. **intermediate**: `int_trips_validated` (an incremental table, see below) adds one true/false column per cleaning rule and then `reject_reason`, which is the *first* rule the row fails. Using the first rule means every bad row is counted exactly once, so the reject counts add up.
 3. **marts** (tables): what an analyst queries. The star schema plus analysis tables.
 
 ## The cleaning rules, in order
@@ -102,6 +102,21 @@ Natural keys (the codes themselves) are used instead of generated surrogate ids 
 ```
 
 So adding January 2025 only processes January 2025. `unique_key='ride_id'` with `delete+insert` means a re-processed ride replaces its old row instead of duplicating it. `tests/test_incremental.py` checks that building month by month gives exactly the same table as one full rebuild.
+
+### Validation, incremental with a duplicate lookup
+
+`fct_trips` reads from `int_trips_validated`. If that were a view, every run would still validate every raw row, because the duplicate rule needs to know whether a ride id was seen before, and a view answers that by numbering all 3.35 million rows with `ROW_NUMBER() OVER (PARTITION BY ride_id ...)`. So `int_trips_validated` is also an incremental table, loaded one source file at a time with the `append` strategy:
+
+1. take only the staged rows whose `source_file` is not in the table yet (the new month),
+2. look up just the new month's ride ids in the rows already validated and count how many copies each has (`earlier_copies`),
+3. number the copies inside the new month with `ROW_NUMBER()` and add the earlier count, so `ride_id_copy` comes out exactly as in a full rebuild: a ride published in November and again in December is copy 1 in November and copy 2 in December,
+4. apply every other rule to the new rows only; none of them looks at other rows.
+
+Worked example from `tests/fixtures/month_edge/`: J1 is in the January file, and the February file publishes it again with milliseconds. After January, J1 is copy 1 and clean. When February is added, the February J1 is the only J1 in the new rows, so the window alone would call it copy 1; the lookup finds 1 earlier copy, so it becomes copy 2 and is rejected as `duplicate_ride_id`.
+
+"Earlier file wins" only works if months arrive in order. If someone loads December and then a forgotten November, the November copy should have won, but the December copy is already in the fact table. The model checks for this before it runs and stops with an error asking for `--full-refresh`, which `tests/test_incremental.py` checks. A second test changes an already validated raw row by hand and checks the next incremental run leaves its result alone, which shows the old months really are not read again.
+
+What it bought, measured by `bench/benchmark.py` on the full 2024 files: adding December, the models of an incremental `dbt build` take 2.70 seconds in total instead of 4.09, and the whole build 4.57 seconds instead of 5.08. The gain is small next to the full refresh (7.94 seconds) because a build with no new file at all still takes 4.12 seconds: dbt start-up, 120 tests that each read a whole table, and the marts that are rebuilt every run. The benchmark also compares the incremental `int_trips_validated` with a full refresh row by row: 0 of 3,353,269 rows differ.
 
 ### Station hours, incremental with a month boundary
 

@@ -18,7 +18,7 @@ ELT, in three steps:
 2. **Load** (`extract/load_raw.py`): copy every file unchanged into the DuckDB `raw` schema. Trip columns stay text, columns are matched by name so a month with a new or reordered column still loads, and a `load_log` table records rows per file. Reruns skip files already loaded.
 3. **Transform** (dbt, `warehouse/`):
    - `staging`: types, names, timestamps parsed; JSON documents unnested into rows.
-   - `intermediate`: `int_trips_validated` gives each row one boolean per cleaning rule, a single `reject_reason` (the first rule it fails in a fixed order) and `rules_failed`, how many rules it fails. Duplicate ride ids are found with `ROW_NUMBER() OVER (PARTITION BY ride_id ...)`. `int_station_hourly_flows` counts clean trips out and in per station, clock hour and source month.
+   - `intermediate`: `int_trips_validated` gives each row one boolean per cleaning rule, a single `reject_reason` (the first rule it fails in a fixed order) and `rules_failed`, how many rules it fails. Duplicate ride ids are found with `ROW_NUMBER() OVER (PARTITION BY ride_id ...)`. It is an incremental table: a new month is validated on its own, and its ride ids are looked up in the rows already validated to catch copies from earlier files. `int_station_hourly_flows` counts clean trips out and in per station, clock hour and source month.
    - `marts`: `fct_trips` (incremental, one source month at a time), `fct_station_hour` (trips out, trips in and net flow per station and clock hour, also incremental by source month), `trip_rejects`, `trip_rule_failures` (every rule a rejected row fails, one row per row and rule), `dim_station`, `dim_date`, `dim_time_of_day` (hour, part of day, commute peak), `dim_weather_day` (daily weather, rain day over 2 mm), `dim_rider_type`, `dim_bike_type`, and two analyses: `mart_station_demand` (RANK, share, running share with `SUM() OVER`, NTILE quartiles) and the rebalancing shortage pair, `mart_rebalancing_shortage` (running net flow per station and day with `SUM() OVER (PARTITION BY station, day ORDER BY hour)`, flagged when the drain since midnight is more than the station's docks) and `mart_station_shortage` (worst hour per station with ROW_NUMBER, shortage hours ranked with RANK), and the station cohort pair, `mart_station_month_activity` (each station's first month with a clean trip via FIRST_VALUE, the gap since its last active month via LAG) and `mart_station_cohort_retention` (the cohort triangle: share of each cohort's stations still active k months later and the member vs casual share of their rides), and the seasonality pair, `mart_daily_trips` (one row per calendar day with a 28-day moving average, `AVG() OVER (ORDER BY day ROWS BETWEEN 27 PRECEDING AND CURRENT ROW)`, and a month index against the yearly daily mean) and `mart_rain_lift` (rain vs dry days inside the same month and weekday type).
 
 Tests: dbt generic tests (unique, not_null, relationships, accepted_values), singular tests for impossible trips (bad durations, end before start, points outside the Bay Area box, instant round trips), a reconciliation test, a window-function check that each station's running net flow at its last hour of a month equals that month's trips in minus out, a check that every station cohort is whole in its own month and the cohorts add up to every station in the fact, a check that the daily series has every day and every trip and that its 28-day average matches the same mean worked out with a date range join, and pytest checks against a hand-written fixture whose expected outputs are worked out on paper in [tests/fixtures/README.md](tests/fixtures/README.md).
@@ -33,7 +33,7 @@ flowchart LR
     DL --> LR[extract/load_raw.py]
     LR --> RAW[(DuckDB raw schema<br/>trips, stations, weather_daily, load_log)]
     RAW --> STG[staging views<br/>stg_trips, stg_stations, stg_weather]
-    STG --> INT[int_trips_validated<br/>one flag per rule + reject_reason]
+    STG --> INT[int_trips_validated<br/>one flag per rule + reject_reason<br/>incremental]
     INT --> FCT[fct_trips<br/>incremental]
     INT --> REJ[trip_rejects]
     INT --> RF[trip_rule_failures]
@@ -96,17 +96,27 @@ So most quick same-station returns are also under a minute, and 854 of the rides
 
 [docs/dq_report.md](docs/dq_report.md), written by `python -m quality.dq_report`, splits these by source month and shows one real example row per reason. The reject share is 2.3% to 3.0% per file from January to May and 1.0% to 1.3% from June on; most of that drop is under_60_seconds (5,941 rows in May, 2,520 in June).
 
-Run times (seconds, one run each, so treat them as rough):
+Run times (seconds, one run each, so treat them as rough). The "before" column is the previous version, where `int_trips_validated` was a view, run again on the same machine on the same day so the two columns can be compared:
 
-| Step | Seconds |
-|---|---|
-| Load all 12 files into raw | 5.45 |
-| `dbt build --full-refresh` (models + 120 tests) | 7.09 |
-| Load one new month (December) | 0.62 |
-| `dbt build` incremental, one new month (216,360 trips and 137,242 new station hours inserted) | 5.21 |
-| `dbt build` with no new file (0 rows inserted) | 5.04 |
+| Step | Before (validation a view) | Now (validation incremental) |
+|---|---|---|
+| Load all 12 files into raw | 4.70 | 4.68 |
+| `dbt build --full-refresh` (models + 120 tests) | 6.50 | 7.94 |
+| Load one new month (December) | 0.61 | 0.59 |
+| `dbt build` incremental, one new month (216,360 trips and 137,242 new station hours inserted) | 5.08 | 4.57 |
+| `dbt build` with no new file (0 rows inserted) | 4.93 | 4.12 |
 
-The incremental build ends with the same `fct_trips` row count as the full refresh, and `fct_station_hour` matches the full refresh row for row. It is only about a quarter faster here because the validation view still reads all raw rows to find duplicate ride ids, and because most of the time is dbt start-up and tests. Making that step incremental is on the [roadmap](docs/ROADMAP.md).
+Where the incremental build spends its time, summed per model and per test from dbt's `run_results.json` (with 4 threads these can add up to more than the wall time):
+
+| Incremental build, one new month | Before | Now |
+|---|---|---|
+| All models | 4.09 | 2.70 |
+| All 120 tests | 4.18 | 3.15 |
+| `int_trips_validated` alone | 0.05 (a view, its work happened inside the models that read it) | 0.43 |
+
+The incremental build ends with the same `fct_trips` row count as the full refresh, `fct_station_hour` matches it row for row, and so does `int_trips_validated` (0 of 3,353,269 rows differ on ride id, file, start time, copy number, reject reason and rules failed).
+
+Before this change the validation step was a view, so every model that read it (`fct_trips`, `trip_rejects`, `trip_rule_failures`, `dim_station`) numbered all 3.35 million raw rows again to find duplicate ride ids. Now a new month is validated alone and only its ride ids are looked up in the rows already validated. That cut the model time of an incremental build by a third (4.09 to 2.70 seconds), but the whole build only went from 5.08 to 4.57 seconds, 42% faster than a full refresh instead of 22%. What is left is mostly not the new month: a build with no new file still takes 4.12 seconds, spent on dbt start-up, the 120 tests (which read whole tables) and the marts that are rebuilt as full tables every run. The full refresh got slower (6.50 to 7.94) because the validation result is now written to disk as a 3.35 million row table instead of being a view.
 
 Busiest start stations in 2024: Market St at Steuart St (38,807 clean trips started, 1.24% of all station starts), San Francisco Caltrain Station - Townsend St (32,006), Powell St BART North (29,467). Demand is spread out: the top station holds just over 1% of starts.
 
