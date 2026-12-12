@@ -1,0 +1,71 @@
+{
+  "sampling": [
+    {
+      "source": "202405-baywheels-tripdata.csv.zip",
+      "file": "202405-baywheels-tripdata.csv.gz",
+      "rows_in_source": 296466,
+      "rows_kept": 5786,
+      "one_in": 50
+    },
+    {
+      "source": "202406-baywheels-tripdata.csv.zip",
+      "file": "202406-baywheels-tripdata.csv.gz",
+      "rows_in_source": 303100,
+      "rows_kept": 6106,
+      "one_in": 50
+    },
+    {
+      "source": "station_information.json",
+      "file": "station_information.json",
+      "rows_in_source": 660,
+      "rows_kept": 660
+    },
+    {
+      "source": "weather_daily.json",
+      "file": "weather_daily.json",
+      "copied": true
+    }
+  ],
+  "sources": [
+    {
+      "kind": "stations",
+      "url": "https://gbfs.lyft.com/gbfs/2.3/bay/en/station_information.json",
+      "file": "station_information.json",
+      "retrieved_on": "2026-12-11",
+      "license": "Bay Wheels System Data License Agreement (GBFS feed)",
+      "status": "ok",
+      "bytes": 215647,
+      "sha256": "da9f983914ea9eaac661211b0944751b0e6dfc52595062cad43794a2b282944f"
+    },
+    {
+      "kind": "trips",
+      "url": "https://s3.amazonaws.com/baywheels-data/202405-baywheels-tripdata.csv.zip",
+      "file": "202405-baywheels-tripdata.csv.zip",
+      "retrieved_on": "2026-12-11",
+      "license": "Bay Wheels System Data License Agreement, https://www.lyft.com/bikes/bay-wheels/system-data",
+      "status": "ok",
+      "bytes": 11368092,
+      "sha256": "d36678763e1d890f4d7c2c34c2b4dba3e83eeaf3281a899dfa6e63c4b1df1bc1"
+    },
+    {
+      "kind": "trips",
+      "url": "https://s3.amazonaws.com/baywheels-data/202406-baywheels-tripdata.csv.zip",
+      "file": "202406-baywheels-tripdata.csv.zip",
+      "retrieved_on": "2026-12-11",
+      "license": "Bay Wheels System Data License Agreement, https://www.lyft.com/bikes/bay-wheels/system-data",
+      "status": "ok",
+      "bytes": 13317517,
+      "sha256": "948909486ac09e7c91d56dcd73e0705632344674267d2375c828b322124c3c7e"
+    },
+    {
+      "kind": "weather",
+      "url": "https://archive-api.open-meteo.com/v1/archive?latitude=37.7749&longitude=-122.4194&start_date=2024-01-01&end_date=2024-12-31&daily=temperature_2m_max,temperature_2m_min,precipitation_sum,wind_speed_10m_max&timezone=America%2FLos_Angeles",
+      "file": "weather_daily.json",
+      "retrieved_on": "2026-12-11",
+      "license": "CC BY 4.0, Open-Meteo (https://open-meteo.com)",
+      "status": "ok",
+      "bytes": 12409,
+      "sha256": "f50fb33f2d918ad804d320bf6df8476d805f783de240869d63de9050c2c0b295"
+    }
+  ]
+}
