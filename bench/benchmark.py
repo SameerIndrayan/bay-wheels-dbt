@@ -109,6 +109,37 @@ def cohorts(db) -> dict:
     return {"station_months": gaps[0], "station_months_after_a_gap": gaps[1], "triangle": [dict(zip(keys, r)) for r in rows]}
 
 
+def seasonality(db) -> dict:
+    # month index, the 28 day average range and the rain lift raw and inside month and weekday type
+    months = q(db, """select strftime(month_start, '%Y-%m'), count(*), round(any_value(month_avg_trips), 1), round(any_value(month_index), 4)
+                      from marts.mart_daily_trips group by month_start order by month_start""")
+    ends = [q(db, f"""select date_day::varchar || ' ' || round(trips_ma28, 1) from marts.mart_daily_trips
+                       where trips_ma28 is not null order by trips_ma28 {o}, date_day limit 1""")  # a tie goes to the first day
+            for o in ("asc", "desc")]
+    lo, hi = [e[0][0] if e else None for e in ends]
+    raw = q(db, """select count(*) filter (where weather_type = 'rain'), count(*) filter (where weather_type = 'dry'),
+                          count(*) filter (where weather_type = 'light'),
+                          avg(trips) filter (where weather_type = 'rain'), avg(trips) filter (where weather_type = 'dry')
+                   from marts.mart_daily_trips""")[0]
+    # each rain day is set against the dry days of its own cell, cells are weighted by their rain days
+    cells = q(db, """select count(*), sum(rain_days), sum(rain_days * rain_avg_trips), sum(rain_days * dry_avg_trips),
+                            count(*) filter (where rain_lift < 0)
+                     from marts.mart_rain_lift where rain_lift is not null""")[0]
+    unmatched = q(db, "select coalesce(sum(rain_days), 0) from marts.mart_rain_lift where rain_days > 0 and dry_days = 0")[0][0]
+    r4 = lambda x: None if x is None else round(x, 4)
+    return {
+        "days": sum(m[1] for m in months),
+        "months": [dict(zip(["month", "days", "avg_daily_trips", "month_index"], m)) for m in months],
+        "ma28_low": lo, "ma28_high": hi,
+        "rain_days": raw[0], "dry_days": raw[1], "light_days": raw[2],
+        "rain_avg_trips": r4(raw[3]), "dry_avg_trips": r4(raw[4]),
+        "raw_rain_lift": r4(raw[3] / raw[4] - 1) if raw[3] is not None and raw[4] else None,
+        "cells_with_lift": cells[0], "cells_with_negative_lift": cells[4],
+        "rain_days_matched": cells[1] or 0, "rain_days_without_dry_match": int(unmatched),
+        "within_month_and_day_type_rain_lift": r4(cells[2] / cells[3] - 1) if cells[3] else None,
+    }
+
+
 def run(src: Path, workdir: Path) -> dict:
     months = [TRIP_FILE.match(p.name).group(1) for p in trip_files(src)]
     if len(months) < 2:
@@ -164,6 +195,7 @@ def run(src: Path, workdir: Path) -> dict:
         "top_stations": top_stations(full),
         "shortage": shortage(full),
         "cohorts": cohorts(full),
+        "seasonality": seasonality(full),
     })
     return out
 

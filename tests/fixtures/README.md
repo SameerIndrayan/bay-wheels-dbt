@@ -98,4 +98,45 @@ The triangle (share active = active stations / cohort stations, rides counted on
 
 April is the last month in the files, so there is no row past it and no April cohort (no station is new in April). Summing station rides instead of counting rides would give the January cohort 7 in January (A 3, B 2, C 2) because Q1, Q2 and Q3 each touch two of its stations; the mart says 4. All of it is asserted in `tests/test_cohort.py`.
 
+## seasonality
+
+A 38 day series, 2024-01-01 (a Monday) to 2024-02-07, written to check the 28 day moving average frame, the month index and the rain lift on paper. Every day has 2 clean trips between `TS-A` and `TS-B` (8:00 and 9:00, 15 minutes each) except:
+
+| day | trips | weather | why |
+|---|---|---|---|
+| Fri 5 Jan | 4 | dry | a spike that sits in the window from 5 Jan to 1 Feb |
+| Wed 10 Jan | 0 | dry | a day with no trip at all, there is no row for it in `fct_trips` |
+| Tue 16 Jan | 1 | rain, 8.0 mm | |
+| Sat 20 Jan | 0 | rain, 5.5 mm | a rain day with no trip |
+| Tue 23 Jan | 2 | light, 1.0 mm | wet but not over 2 mm, left out of both sides of the lift |
+| Tue 6 Feb | 1 | rain, 12.0 mm | |
+
+Every other day is dry (0.0 mm). January has 59 trips (62 - 3), February 13 (14 - 1), 72 in all. The CSV rows and the weather file were written once by a short loop from this table and then committed.
+
+28 day moving average, `AVG(trips) OVER (ORDER BY day ROWS BETWEEN 27 PRECEDING AND CURRENT ROW)`. With a base of 2 a day the window sum is 56 plus the changes inside it (5 Jan +2, 10 Jan -2, 16 Jan -1, 20 Jan -2, 6 Feb -1):
+
+| day | window | sum | average |
+|---|---|---|---|
+| 1 Jan to 27 Jan | fewer than 28 days | | null |
+| 28 Jan | 1 Jan to 28 Jan | 56 + 2 - 2 - 1 - 2 = 53 | 1.892857 |
+| 1 Feb | 5 Jan to 1 Feb | 53 | 1.892857 |
+| 2 Feb | 6 Jan to 2 Feb | 56 - 2 - 1 - 2 = 51 | 1.821429 |
+| 6 Feb | 10 Jan to 6 Feb | 56 - 2 - 1 - 2 - 1 = 50 | 1.785714 |
+| 7 Feb | 11 Jan to 7 Feb | 56 - 1 - 2 - 1 = 52 | 1.857143 |
+
+ROWS counts rows, not days. If 10 Jan had no row, the 28 rows ending on 2 Feb would reach back to 5 Jan and give 56 / 28 = 2.0 instead of 1.821429, which is why `mart_daily_trips` builds every day from `dim_date` and fills missing days with 0.
+
+Month index: January 59 / 31 = 1.903226 a day, February 13 / 7 = 1.857143, the whole series 72 / 38 = 1.894737, so the index is 1.004480 for January and 0.980159 for February.
+
+Rain lift per month and weekday type (rain days over 2 mm against dry days at 0 mm):
+
+| cell | rain days | dry days | rain mean | dry mean | lift |
+|---|---|---|---|---|---|
+| Jan weekday (23 days) | 16 Jan: 1 | 21 days, 4 + 0 + 19 x 2 = 42 | 1.0 | 2.0 | -0.5 |
+| Jan weekend (8 days) | 20 Jan: 0 | 7 days, 14 | 0.0 | 2.0 | -1.0 |
+| Feb weekday (5 days) | 6 Feb: 1 | 4 days, 8 | 1.0 | 2.0 | -0.5 |
+| Feb weekend (2 days) | none | 2 days, 4 | null | 2.0 | null |
+
+Over the series, the 3 rain days have 2 trips and the dry days of their own cells would predict 2 + 2 + 2 = 6, so the within-cell lift is 2 / 6 - 1 = -0.6667. The plain year-wide comparison (2 / 3 against 68 / 34) gives the same -0.6667 here because the series has no season; on the real data the two differ. All of it is asserted in `tests/test_seasonality.py`.
+
 None of these rows are mixed into the real data or the reported results.
