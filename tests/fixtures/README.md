@@ -62,4 +62,40 @@ Running net flow at TS-S on 8 January, hour by hour:
 
 On 9 January the day total starts again at 0: -1 at 07 (K8) and 0 at 18 (K9), never over. So TS-S has 3 shortage hours on 1 day, its worst hour is 2024-01-08 09:00 at -4, and the typical shortage hour is 8 (8, 9 and 17 appear once each, the earliest wins). The month total does not restart: TS-S is -4 after 9 January 07:00 and ends January at -3, which is 3 in (K4, K7, K9) minus 6 out (K1, K2, K3, K5, K6, K8). TS-B is the mirror image, +3 for the month, and never short. All of it is asserted in `tests/test_shortage.py`.
 
+## cohort
+
+Eleven clean trips in four monthly files (January to April 2024) between five made-up stations, written so the station cohort triangle can be filled in on paper. TS-A, TS-B and TS-C first show up in January, TS-N in February and TS-Z in March.
+
+| ride_id | file | trip | rider |
+|---|---|---|---|
+| Q1 | 202401 | TS-A to TS-B, 10 Jan | member |
+| Q2 | 202401 | TS-B to TS-A, 10 Jan | casual |
+| Q3 | 202401 | TS-A to TS-C, 10 Jan | member |
+| Q4 | 202401 | TS-C round trip, 30 min | casual |
+| Q5 | 202402 | TS-A to TS-N, 12 Feb | member |
+| Q6 | 202402 | TS-N to TS-A, 12 Feb | member |
+| Q7 | 202402 | TS-N round trip, 20 min | casual |
+| Q8 | 202403 | TS-A to TS-Z, 14 Mar | casual |
+| Q9 | 202403 | TS-C 31 Mar 23:50 to TS-A 1 Apr 00:05 | casual |
+| Q10 | 202404 | TS-N to TS-B, 16 Apr | member |
+| Q11 | 202404 | TS-B to TS-N, 16 Apr | casual |
+
+A trip counts at its start station in the month it started and at its end station in the month it docked, so Q9 makes TS-C active in March and TS-A active in April. Active months per station: TS-A Jan Feb Mar Apr, TS-B Jan Apr, TS-C Jan Mar, TS-N Feb Apr, TS-Z Mar.
+
+The triangle (share active = active stations / cohort stations, rides counted once even when both ends are cohort stations):
+
+| cohort | months later | active | share active | rides | member rides | member share |
+|---|---|---|---|---|---|---|
+| Jan (A, B, C) | 0 | A B C | 3/3 | Q1 Q2 Q3 Q4 = 4 | Q1 Q3 = 2 | 0.5 |
+| Jan | 1 | A | 1/3 | Q5 Q6 = 2 | 2 | 1.0 |
+| Jan | 2 | A C | 2/3 | Q8 Q9 = 2 | 0 | 0.0 |
+| Jan | 3 | A B | 2/3 | Q9 Q10 Q11 = 3 | Q10 = 1 | 0.333 |
+| Feb (N) | 0 | N | 1/1 | Q5 Q6 Q7 = 3 | 2 | 0.667 |
+| Feb | 1 | none | 0/1 | 0 | 0 | null |
+| Feb | 2 | N | 1/1 | Q10 Q11 = 2 | 1 | 0.5 |
+| Mar (Z) | 0 | Z | 1/1 | Q8 = 1 | 0 | 0.0 |
+| Mar | 1 | none | 0/1 | 0 | 0 | null |
+
+April is the last month in the files, so there is no row past it and no April cohort (no station is new in April). Summing station rides instead of counting rides would give the January cohort 7 in January (A 3, B 2, C 2) because Q1, Q2 and Q3 each touch two of its stations; the mart says 4. All of it is asserted in `tests/test_cohort.py`.
+
 None of these rows are mixed into the real data or the reported results.

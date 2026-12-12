@@ -1,11 +1,11 @@
 {
   "tests": {
-    "tests_total": 98,
-    "tests_passed": 98
+    "tests_total": 110,
+    "tests_passed": 110
   },
   "docs": {
-    "mart_columns": 117,
-    "mart_columns_described": 117
+    "mart_columns": 137,
+    "mart_columns_described": 137
   },
   "source": "data/sample",
   "months": [
@@ -14,11 +14,11 @@
   ],
   "machine": "Darwin arm64, python 3.12.14, duckdb 2.0.1",
   "timings_seconds": {
-    "load_raw_all_months": 0.113,
-    "dbt_build_full_refresh": 3.637,
-    "load_raw_one_new_month": 0.069,
-    "dbt_build_incremental_one_new_month": 2.948,
-    "dbt_build_no_new_data": 2.93
+    "load_raw_all_months": 0.114,
+    "dbt_build_full_refresh": 3.833,
+    "load_raw_one_new_month": 0.071,
+    "dbt_build_incremental_one_new_month": 3.106,
+    "dbt_build_no_new_data": 2.979
   },
   "incremental": {
     "fct_rows_before": 5672,
@@ -140,5 +140,29 @@
     "station_days_with_shortage": 0,
     "stations_with_capacity": 505,
     "top_stations": []
+  },
+  "cohorts": {
+    "station_months": 995,
+    "station_months_after_a_gap": 0,
+    "triangle": [
+      {
+        "cohort": "2024-05",
+        "stations": 499,
+        "active_m1": 0.9359,
+        "active_m2": null,
+        "active_m3": null,
+        "member_share_m0": 0.733,
+        "member_share_m3": null
+      },
+      {
+        "cohort": "2024-06",
+        "stations": 29,
+        "active_m1": null,
+        "active_m2": null,
+        "active_m3": null,
+        "member_share_m0": 0.6232,
+        "member_share_m3": null
+      }
+    ]
   }
 }

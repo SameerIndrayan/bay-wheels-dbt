@@ -94,6 +94,21 @@ def shortage(db, n=10) -> dict:
             "stations_with_capacity": rated, "top_stations": [dict(zip(keys, r)) for r in top]}
 
 
+def cohorts(db) -> dict:
+    # the triangle as one row per cohort month with the share still active 1 2 and 3 months later
+    rows = q(db, """select strftime(cohort_month, '%Y-%m'), any_value(cohort_stations),
+                           max(round(share_active, 4)) filter (where months_since_first = 1),  -- null when that month is past the data
+                           max(round(share_active, 4)) filter (where months_since_first = 2),
+                           max(round(share_active, 4)) filter (where months_since_first = 3),
+                           max(round(member_share, 4)) filter (where months_since_first = 0),
+                           max(round(member_share, 4)) filter (where months_since_first = 3)
+                    from marts.mart_station_cohort_retention group by cohort_month order by cohort_month""")
+    keys = ["cohort", "stations", "active_m1", "active_m2", "active_m3", "member_share_m0", "member_share_m3"]
+    gaps = q(db, """select count(*), count(*) filter (where months_since_previous_active > 1)  -- back after a quiet month
+                    from marts.mart_station_month_activity""")[0]
+    return {"station_months": gaps[0], "station_months_after_a_gap": gaps[1], "triangle": [dict(zip(keys, r)) for r in rows]}
+
+
 def run(src: Path, workdir: Path) -> dict:
     months = [TRIP_FILE.match(p.name).group(1) for p in trip_files(src)]
     if len(months) < 2:
@@ -148,6 +163,7 @@ def run(src: Path, workdir: Path) -> dict:
         "quality": quality(full),
         "top_stations": top_stations(full),
         "shortage": shortage(full),
+        "cohorts": cohorts(full),
     })
     return out
 

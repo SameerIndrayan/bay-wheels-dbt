@@ -1,4 +1,4 @@
-from bench.benchmark import quality, shortage, station_hour, top_stations
+from bench.benchmark import cohorts, quality, shortage, station_hour, top_stations
 
 
 def test_quality_numbers_on_fixture(mini):
@@ -23,3 +23,11 @@ def test_shortage_numbers_on_fixture(mini):
     # no station in the mini fixture loses more bikes than it has docks, ts-a ts-b ts-old have hours, ts-old has no capacity so 2 are rated
     assert shortage(mini.path) == {"shortage_hours": 0, "stations_with_shortage": 0, "station_days_with_shortage": 0,
                                    "stations_with_capacity": 2, "top_stations": []}
+
+
+def test_cohort_numbers_on_fixture(mini):
+    # one january cohort of ts-a ts-b ts-old and no later month so m1 to m3 stay null, members c1 c3 c4 of 6 rides
+    got = cohorts(mini.path)
+    assert got["station_months"] == 3 and got["station_months_after_a_gap"] == 0
+    assert got["triangle"] == [{"cohort": "2024-01", "stations": 3, "active_m1": None, "active_m2": None, "active_m3": None,
+                                "member_share_m0": 0.5, "member_share_m3": None}]

@@ -106,3 +106,72 @@ models:
         description: the hour of day that shows up most often among the shortage hours, null if there are none
       - name: shortage_rank
         description: rank by shortage_hours, 1 has the most, ties share a rank, null when capacity is unknown
+
+  - name: mart_station_month_activity
+    description: >
+      one row per station and calendar month with at least one clean trip in fct_trips. a trip counts at its start
+      station in the month it started and at its end station in the month it was docked, a round trip counts once.
+      cohort_month is the station's first active month (FIRST_VALUE over the station's months) and LAG gives the gap
+      since the previous active month. the trip files start in january 2024, so the january cohort holds every station
+      that was already running, not only new ones.
+    columns:
+      - name: station_code
+        description: station short code
+        tests: [not_null]
+      - name: cohort_month
+        description: first day of the first month the station had a clean trip
+        tests: [not_null]
+      - name: activity_month
+        description: first day of the month this row counts, with station_code the grain
+        tests: [not_null]
+      - name: months_since_first
+        description: whole months from cohort_month to activity_month, 0 in the cohort month
+        tests: [not_null]
+      - name: months_since_previous_active
+        description: months since the station's previous active month, 1 means active the month before, null on the first month
+      - name: rides
+        description: clean rides that started or ended at the station in this month
+        tests: [not_null]
+      - name: member_rides
+        description: rides by members
+      - name: casual_rides
+        description: rides by casual riders
+      - name: member_share
+        description: member_rides divided by rides
+
+  - name: mart_station_cohort_retention
+    description: >
+      the cohort triangle. one row per cohort month and months since the cohort month, from 0 up to the last month in
+      the data, so later cohorts have fewer rows. share_active is the share of the cohort's stations with a clean trip
+      in that month (not cumulative, a station that skips a month and comes back counts again). rides are distinct
+      rides that touched any station of the cohort in that month, split into member and casual. replaces rider
+      cohorts, which the public files cannot support because they have no rider id.
+    columns:
+      - name: cohort_month
+        description: first day of the month the stations first had a clean trip
+        tests: [not_null]
+      - name: months_since_first
+        description: 0 is the cohort month itself, 1 the month after, and so on
+        tests: [not_null]
+      - name: activity_month
+        description: cohort_month plus months_since_first
+        tests: [not_null]
+      - name: cohort_stations
+        description: stations whose first active month is cohort_month
+        tests: [not_null]
+      - name: active_stations
+        description: stations of the cohort with at least one clean trip in activity_month, 0 when none
+        tests: [not_null]
+      - name: share_active
+        description: active_stations divided by cohort_stations, 1 at months_since_first 0
+        tests: [not_null]
+      - name: rides
+        description: distinct clean rides that started or ended at a station of the cohort in activity_month
+      - name: member_rides
+        description: rides by members
+      - name: casual_rides
+        description: rides by casual riders
+      - name: member_share
+        description: member_rides divided by rides, null when no station of the cohort was active
+      - name: first_month_member_share
+        description: member_share at months_since_first 0, so member_share minus this is how the mix moved

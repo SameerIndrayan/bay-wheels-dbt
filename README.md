@@ -19,9 +19,9 @@ ELT, in three steps:
 3. **Transform** (dbt, `warehouse/`):
    - `staging`: types, names, timestamps parsed; JSON documents unnested into rows.
    - `intermediate`: `int_trips_validated` gives each row one boolean per cleaning rule, a single `reject_reason` (the first rule it fails in a fixed order) and `rules_failed`, how many rules it fails. Duplicate ride ids are found with `ROW_NUMBER() OVER (PARTITION BY ride_id ...)`. `int_station_hourly_flows` counts clean trips out and in per station, clock hour and source month.
-   - `marts`: `fct_trips` (incremental, one source month at a time), `fct_station_hour` (trips out, trips in and net flow per station and clock hour, also incremental by source month), `trip_rejects`, `trip_rule_failures` (every rule a rejected row fails, one row per row and rule), `dim_station`, `dim_date`, `dim_time_of_day` (hour, part of day, commute peak), `dim_weather_day` (daily weather, rain day over 2 mm), `dim_rider_type`, `dim_bike_type`, and two analyses: `mart_station_demand` (RANK, share, running share with `SUM() OVER`, NTILE quartiles) and the rebalancing shortage pair, `mart_rebalancing_shortage` (running net flow per station and day with `SUM() OVER (PARTITION BY station, day ORDER BY hour)`, flagged when the drain since midnight is more than the station's docks) and `mart_station_shortage` (worst hour per station with ROW_NUMBER, shortage hours ranked with RANK).
+   - `marts`: `fct_trips` (incremental, one source month at a time), `fct_station_hour` (trips out, trips in and net flow per station and clock hour, also incremental by source month), `trip_rejects`, `trip_rule_failures` (every rule a rejected row fails, one row per row and rule), `dim_station`, `dim_date`, `dim_time_of_day` (hour, part of day, commute peak), `dim_weather_day` (daily weather, rain day over 2 mm), `dim_rider_type`, `dim_bike_type`, and two analyses: `mart_station_demand` (RANK, share, running share with `SUM() OVER`, NTILE quartiles) and the rebalancing shortage pair, `mart_rebalancing_shortage` (running net flow per station and day with `SUM() OVER (PARTITION BY station, day ORDER BY hour)`, flagged when the drain since midnight is more than the station's docks) and `mart_station_shortage` (worst hour per station with ROW_NUMBER, shortage hours ranked with RANK), and the station cohort pair, `mart_station_month_activity` (each station's first month with a clean trip via FIRST_VALUE, the gap since its last active month via LAG) and `mart_station_cohort_retention` (the cohort triangle: share of each cohort's stations still active k months later and the member vs casual share of their rides).
 
-Tests: dbt generic tests (unique, not_null, relationships, accepted_values), singular tests for impossible trips (bad durations, end before start, points outside the Bay Area box, instant round trips), a reconciliation test, a window-function check that each station's running net flow at its last hour of a month equals that month's trips in minus out, and pytest checks against a hand-written fixture whose expected outputs are worked out on paper in [tests/fixtures/README.md](tests/fixtures/README.md).
+Tests: dbt generic tests (unique, not_null, relationships, accepted_values), singular tests for impossible trips (bad durations, end before start, points outside the Bay Area box, instant round trips), a reconciliation test, a window-function check that each station's running net flow at its last hour of a month equals that month's trips in minus out, a check that every station cohort is whole in its own month and the cohorts add up to every station in the fact, and pytest checks against a hand-written fixture whose expected outputs are worked out on paper in [tests/fixtures/README.md](tests/fixtures/README.md).
 
 ## Architecture
 
@@ -44,6 +44,7 @@ flowchart LR
     DIMS --> DEM
     FSH --> SHORT[mart_rebalancing_shortage<br/>mart_station_shortage]
     DIMS --> SHORT
+    FCT --> COH[mart_station_month_activity<br/>mart_station_cohort_retention]
     FCT --> APP[Streamlit + Plotly page]
     REJ --> APP
     DEM --> APP
@@ -61,8 +62,8 @@ Produced by `python -m bench.benchmark --src data/raw --out bench/results_2024_f
 | Rows in `fct_trips` | 3,297,278 |
 | Rows rejected | 55,991 (1.67%) |
 | Unexplained rows (raw - fact - rejected) | 0 |
-| dbt tests passing on the full build | 98 of 98 |
-| Mart columns with a description | 117 of 117 |
+| dbt tests passing on the full build | 110 of 110 |
+| Mart columns with a description | 137 of 137 |
 | Dockless starts kept (no station id, flagged not rejected) | 163,140 |
 
 Rejected rows by reason (first failing rule):
@@ -97,13 +98,13 @@ Run times (seconds, one run each, so treat them as rough):
 
 | Step | Seconds |
 |---|---|
-| Load all 12 files into raw | 4.89 |
-| `dbt build --full-refresh` (models + 98 tests) | 5.88 |
+| Load all 12 files into raw | 5.04 |
+| `dbt build --full-refresh` (models + 110 tests) | 6.14 |
 | Load one new month (December) | 0.59 |
-| `dbt build` incremental, one new month (216,360 trips and 137,242 new station hours inserted) | 4.35 |
-| `dbt build` with no new file (0 rows inserted) | 4.14 |
+| `dbt build` incremental, one new month (216,360 trips and 137,242 new station hours inserted) | 4.60 |
+| `dbt build` with no new file (0 rows inserted) | 4.36 |
 
-The incremental build ends with the same `fct_trips` row count as the full refresh, and `fct_station_hour` matches the full refresh row for row. It is only about 26% faster here because the validation view still reads all raw rows to find duplicate ride ids, and because most of the time is dbt start-up and tests. Making that step incremental is on the [roadmap](docs/ROADMAP.md).
+The incremental build ends with the same `fct_trips` row count as the full refresh, and `fct_station_hour` matches the full refresh row for row. It is only about 25% faster here because the validation view still reads all raw rows to find duplicate ride ids, and because most of the time is dbt start-up and tests. Making that step incremental is on the [roadmap](docs/ROADMAP.md).
 
 Busiest start stations in 2024: Market St at Steuart St (38,807 clean trips started, 1.24% of all station starts), San Francisco Caltrain Station - Townsend St (32,006), Powell St BART North (29,467). Demand is spread out: the top station holds just over 1% of starts.
 
@@ -127,6 +128,25 @@ Rebalancing shortages, from `mart_rebalancing_shortage`: an hour counts as a sho
 | 10 | Duboce Park (SF-L19) | 19 | 19 | 4 | 16 | 2024-11-14 16:00 (-27) |
 
 The top two hold 221 of the 683 hours. The deepest single-day drain at a station with a known capacity is Page St at Masonic Ave, -40 at 16:00 on 6 August against 32 docks. 41 stations seen in trips are no longer in the feed, so they have no capacity and no shortage count.
+
+Station cohorts, from `mart_station_cohort_retention`: the trip files have no rider id, so instead of rider cohorts each station is put in the cohort of the first month it had a clean trip, and the triangle shows the share of each cohort still active (at least one clean trip) 1, 2 and 3 months later and the member share of the cohort's rides. The files start in January 2024, so the January cohort is every station already running, 554 of the 585 station codes.
+
+| Cohort | Stations | Active +1 month | +2 | +3 | Member share in first month | Member share 3 months later |
+|---|---|---|---|---|---|---|
+| 2024-01 | 554 | 99.82% | 99.64% | 99.46% | 74.99% | 74.00% |
+| 2024-02 | 3 | 100% | 100% | 66.67% | 82.35% | 57.14% |
+| 2024-03 | 2 | 100% | 100% | 100% | 75.05% | 71.92% |
+| 2024-04 | 5 | 100% | 100% | 100% | 28.27% | 42.11% |
+| 2024-05 | 3 | 100% | 100% | 100% | 31.18% | 51.05% |
+| 2024-06 | 1 | 100% | 100% | 100% | 62.24% | 68.81% |
+| 2024-07 | 4 | 100% | 100% | 100% | 80.12% | 77.21% |
+| 2024-08 | 2 | 0% | 0% | 0% | 36.26% | no rides |
+| 2024-09 | 1 | 100% | 100% | 100% | 76.29% | 77.10% |
+| 2024-10 | 8 | 87.50% | 87.50% | not yet | 51.48% | not yet |
+| 2024-11 | 1 | 100% | not yet | not yet | 28.24% | not yet |
+| 2024-12 | 1 | not yet | not yet | not yet | 85.71% | not yet |
+
+"Not yet" means the month is after December 2024, so there is no row; 0% means the month is in the data and no station of the cohort had a trip. The January cohort stays almost whole all year (534 of 554 still active in December, 96.39%), and its member share rises from 74.99% to 79.87% in December. The small later cohorts are a mix of real new stations, event stations and recodes: the August cohort is the Outside Lands festival station and the Emeryville Depot, gone after one month; one of the October stations is the Hardly Strictly Bluegrass festival station; and the April and May cohorts (for example West Crissy Field, Junipero Serra Blvd at Ocean Ave, Great Highway at Judah St) start with mostly casual rides, 28.27% and 31.18% members, and reach 42.11% and 51.05% three months later. Some "new" codes are the same dock renamed, for example `Sf-Z17` until June and `SF-Z17` from July, both Alemany Blvd at Ocean Ave, so a cohort here counts station codes, not physical docks. 17 of the 6,710 station months come after at least one quiet month.
 
 One finding from the cleaning: the 44 duplicate ride ids are rides that cross midnight on the last day of a month. They appear in both monthly files, once with milliseconds and once without, so counting the files naively double counts them.
 
@@ -169,6 +189,7 @@ streamlit run app/streamlit_app.py
 - The commute peak flag is per hour and does not know the weekday; join `dim_date.is_weekend` for weekday commutes. Weather is one point in San Francisco, so East Bay and San Jose rides get San Francisco weather.
 - `fct_station_hour` only has hours with at least one trip; an hour with no trips at a station has no row. The running net flow treats those hours as zero, which is exact for a sum but means a chart over every hour has to fill the gaps. Net flow counts trips only, Bay Wheels staff moving bikes by van are not in the files.
 - The shortage rule uses today's GBFS capacity and assumes nothing about how many bikes a station held at midnight, so it only finds hours where a refill was certain. It does not see e-bikes locked beside a full station or docks out of service.
-- So far station demand, hourly station flows and rebalancing shortages are modelled; station cohorts and weather seasonality are planned in [docs/ROADMAP.md](docs/ROADMAP.md).
+- A station cohort follows a station code. Codes are renamed and stations moved, so a code change looks like one station leaving and a new one joining; the January cohort is left-censored, it holds every station already open when the files start.
+- So far station demand, hourly station flows, rebalancing shortages and station cohorts are modelled; weather seasonality is planned in [docs/ROADMAP.md](docs/ROADMAP.md).
 
 Data: Bay Wheels trip data is provided under the Bay Wheels System Data License Agreement; weather data by Open-Meteo under CC BY 4.0. This project is not affiliated with Lyft or Bay Wheels.
