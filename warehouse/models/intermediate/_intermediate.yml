@@ -1,0 +1,46 @@
+version: 2
+
+models:
+  - name: int_trips_validated
+    description: >
+      every staged trip with a boolean per cleaning rule and reject_reason, the first rule it fails in a fixed order.
+      reject_reason is null for trips that go on to fct_trips. dockless rides are kept and only flagged.
+    columns:
+      - name: ride_id_copy
+        description: 1 for the first row with this ride_id, ordered by source file then start time
+      - name: reject_reason
+        description: first failing rule, null when the trip is clean
+        tests:
+          - accepted_values:
+              arguments:
+                values: [missing_ride_id, duplicate_ride_id, missing_timestamp, end_before_start, over_24_hours,
+                         under_60_seconds, missing_start_location, missing_end_location, outside_bay_area,
+                         same_station_under_2_min, unknown_rider_type, unknown_bike_type]
+      - name: is_dockless_start
+        description: true when the ride did not start at a station
+      - name: is_dockless_end
+        description: true when the ride did not end at a station
+      - name: fails_missing_ride_id
+        description: ride_id blank
+      - name: fails_duplicate_ride_id
+        description: a ride_id seen before in an earlier file or earlier start time
+      - name: fails_missing_timestamp
+        description: start or end time missing or did not parse
+      - name: fails_end_before_start
+        description: ended_at earlier than started_at
+      - name: fails_over_24_hours
+        description: longer than 86400 seconds
+      - name: fails_under_60_seconds
+        description: between 0 and 60 seconds, usually a false start or a re-dock
+      - name: fails_missing_start_location
+        description: start latitude or longitude missing
+      - name: fails_missing_end_location
+        description: no end station and no end coordinates
+      - name: fails_outside_bay_area
+        description: start or end point outside the lat 36.9 to 38.2, lon -123.1 to -121.5 box
+      - name: fails_same_station_under_2_min
+        description: returned to the start station in under two minutes
+      - name: fails_unknown_rider_type
+        description: member_casual not member or casual
+      - name: fails_unknown_bike_type
+        description: rideable_type not classic_bike or electric_bike
