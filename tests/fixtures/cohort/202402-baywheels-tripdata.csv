@@ -1,0 +1,4 @@
+"ride_id","rideable_type","started_at","ended_at","start_station_name","start_station_id","end_station_name","end_station_id","start_lat","start_lng","end_lat","end_lng","member_casual"
+"Q5","classic_bike","2024-02-12 08:00:00","2024-02-12 08:20:00","Test A","TS-A","Test New","TS-N",37.7749,-122.4194,37.7749,-122.4094,"member"
+"Q6","classic_bike","2024-02-12 18:00:00","2024-02-12 18:20:00","Test New","TS-N","Test A","TS-A",37.7749,-122.4094,37.7749,-122.4194,"member"
+"Q7","classic_bike","2024-02-12 13:00:00","2024-02-12 13:20:00","Test New","TS-N","Test New","TS-N",37.7749,-122.4094,37.7749,-122.4094,"casual"
