@@ -103,7 +103,7 @@ else:
         colorbar={"title": "bikes a day"}, xgap=1, ygap=1, name="net flow"))
     marks = stations[short & stations.typical_shortage_hour.notna()]
     fig.add_trace(go.Scatter(
-        x=marks.typical_shortage_hour.astype(int), y=marks.label, mode="markers", name="most common shortage hour",
+        x=marks.typical_shortage_hour.astype(int), y=marks.label, mode="markers", name="most common shortage hour", showlegend=True,
         marker={"symbol": "circle-open", "size": 11, "color": "#1a1a1a", "line": {"width": 2}},
         hovertemplate="%{y}<br>most shortage hours at %{x}:00<extra></extra>"))
     fig.update_layout(yaxis={"autorange": "reversed", "title": ""}, xaxis={"title": "hour of day", "dtick": 2},
