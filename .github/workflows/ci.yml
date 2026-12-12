@@ -1,0 +1,24 @@
+name: ci
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: install
+        run: pip install -r requirements.txt
+      - name: pytest (loaders, dbt models on the hand written fixture, incremental runs, app)
+        run: python -m pytest -v
+      - name: dbt build on the committed real extract
+        run: python -m pipeline.run --src data/sample --full-refresh
+      - name: benchmark on the committed extract
+        run: python -m bench.benchmark --src data/sample
