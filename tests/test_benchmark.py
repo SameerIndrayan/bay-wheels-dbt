@@ -69,3 +69,20 @@ def test_split_seconds_sums_models_and_tests(tmp_path):
         {"unique_id": "seed.bay_wheels.d", "execution_time": 9.0},
     ]}))
     assert split_seconds(tmp_path) == {"models": 1.75, "tests": 2.0}
+
+
+def test_median_odd_and_even():
+    from bench.benchmark import median
+    # 3 runs give the middle one, 4 runs the mean of 2.0 and 3.0
+    assert median([4.5, 1.0, 2.0]) == 2.0
+    assert median([1.0, 3.0, 2.0, 10.0]) == 2.5
+    assert median([7.1234]) == 7.123
+
+
+def test_median_of_runs_keeps_the_nesting():
+    from bench.benchmark import median_of_runs
+    # each leaf is the median of its own key, so models and tests come from different rounds
+    runs = [{"a": 5.0, "b": {"models": 1.0, "tests": 9.0}},
+            {"a": 4.0, "b": {"models": 3.0, "tests": 7.0}},
+            {"a": 6.0, "b": {"models": 2.0, "tests": 8.0}}]
+    assert median_of_runs(runs) == {"a": 5.0, "b": {"models": 2.0, "tests": 8.0}}

@@ -23,28 +23,66 @@
     "202412"
   ],
   "machine": "Darwin arm64, python 3.12.14, duckdb 2.0.1",
+  "rounds": 3,
   "timings_seconds": {
-    "load_raw_all_months": 4.678,
-    "dbt_build_full_refresh": 7.941,
-    "load_raw_one_new_month": 0.594,
-    "dbt_build_incremental_one_new_month": 4.574,
-    "dbt_build_no_new_data": 4.118,
-    "int_trips_validated_full_refresh": 0.589,
-    "int_trips_validated_incremental_one_new_month": 0.428
+    "load_raw_all_months": 5.369,
+    "dbt_build_full_refresh": 8.542,
+    "load_raw_one_new_month": 0.883,
+    "dbt_build_incremental_one_new_month": 5.002,
+    "dbt_build_no_new_data": 4.618,
+    "int_trips_validated_full_refresh": 0.678,
+    "int_trips_validated_incremental_one_new_month": 0.453
   },
   "dbt_node_seconds": {
     "full_refresh": {
-      "models": 4.77,
-      "tests": 3.243
+      "models": 5.238,
+      "tests": 3.518
     },
     "incremental_one_new_month": {
-      "models": 2.699,
-      "tests": 3.148
+      "models": 2.78,
+      "tests": 3.494
     },
     "no_new_data": {
-      "models": 2.094,
-      "tests": 3.288
+      "models": 2.419,
+      "tests": 3.94
     }
+  },
+  "timings_seconds_each_round": {
+    "load_raw_all_months": [
+      5.369,
+      5.078,
+      5.583
+    ],
+    "dbt_build_full_refresh": [
+      8.375,
+      8.542,
+      8.648
+    ],
+    "load_raw_one_new_month": [
+      0.695,
+      0.933,
+      0.883
+    ],
+    "dbt_build_incremental_one_new_month": [
+      5.027,
+      5.002,
+      4.994
+    ],
+    "dbt_build_no_new_data": [
+      4.597,
+      4.618,
+      4.714
+    ],
+    "int_trips_validated_full_refresh": [
+      0.644,
+      0.708,
+      0.678
+    ],
+    "int_trips_validated_incremental_one_new_month": [
+      0.453,
+      0.475,
+      0.424
+    ]
   },
   "incremental": {
     "fct_rows_before": 3080918,

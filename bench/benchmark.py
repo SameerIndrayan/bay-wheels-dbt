@@ -172,17 +172,28 @@ def seasonality(db) -> dict:
     }
 
 
-def run(src: Path, workdir: Path) -> dict:
-    months = [TRIP_FILE.match(p.name).group(1) for p in trip_files(src)]
-    if len(months) < 2:
-        raise SystemExit("need at least two monthly files to time an incremental run")
+def median(xs: list[float]) -> float:
+    # middle value, mean of the two middle ones when the count is even
+    s = sorted(xs)
+    m = len(s) // 2
+    return round(s[m] if len(s) % 2 else (s[m - 1] + s[m]) / 2, 3)
+
+
+def median_of_runs(runs: list[dict]) -> dict:
+    # same keys as one run, each value the median over the runs, nested dicts too
+    return {k: median_of_runs([r[k] for r in runs]) if isinstance(v, dict) else median([r[k] for r in runs])
+            for k, v in runs[0].items()}
+
+
+def timed_round(src: Path, workdir: Path, months: list[str]) -> dict:
+    # one full refresh, one incremental month and one no-op run, each round starts from empty warehouses
     target = workdir / "target"
 
     # 1 full refresh of every month
     full = workdir / "full.duckdb"
     _, load_s = timed(lambda: load_all(src, str(full), replace=True))
     _, full_s = timed(lambda: run_dbt(["build", "--full-refresh"], str(full), target))
-    out = {"tests": test_counts(target), "docs": mart_doc_coverage(full, target)}
+    tests, docs = test_counts(target), mart_doc_coverage(full, target)
     validate_full_s = model_seconds(target, "int_trips_validated")
     full_split = split_seconds(target)
 
@@ -210,10 +221,8 @@ def run(src: Path, workdir: Path) -> dict:
     hours_same = q(inc, STATION_HOUR) == q(full, STATION_HOUR)
     validated_diff = rows_differ(inc, full, "intermediate.int_trips_validated", VALIDATED_COLS)  # loaded_at left out, it differs per warehouse
 
-    out.update({
-        "source": str(src),
-        "months": months,
-        "machine": f"{platform.system()} {platform.machine()}, python {platform.python_version()}, duckdb {duckdb.__version__}",
+    return {
+        "full": full, "tests": tests, "docs": docs,
         "timings_seconds": {
             "load_raw_all_months": load_s,
             "dbt_build_full_refresh": full_s,
@@ -233,23 +242,51 @@ def run(src: Path, workdir: Path) -> dict:
             "station_hour_matches_full_refresh_row_for_row": hours_same,
             "validated_rows_differing_from_full_refresh": validated_diff,
         },
+    }
+
+
+def run(src: Path, workdir: Path, repeat: int = 1) -> dict:
+    months = [TRIP_FILE.match(p.name).group(1) for p in trip_files(src)]
+    if len(months) < 2:
+        raise SystemExit("need at least two monthly files to time an incremental run")
+    if repeat < 1:
+        raise SystemExit("--repeat must be at least 1")
+    rounds = [timed_round(src, workdir, months) for _ in range(repeat)]
+    last = rounds[-1]
+    # row counts must not move between rounds, only the clock may
+    for key in ("tests", "docs", "incremental"):
+        if any(r[key] != last[key] for r in rounds):
+            raise RuntimeError(f"{key} differs between rounds")
+    full = last["full"]
+
+    return {
+        "tests": last["tests"], "docs": last["docs"],
+        "source": str(src),
+        "months": months,
+        "machine": f"{platform.system()} {platform.machine()}, python {platform.python_version()}, duckdb {duckdb.__version__}",
+        "rounds": repeat,
+        # median over the rounds, every round is kept below so the spread can be seen
+        "timings_seconds": median_of_runs([r["timings_seconds"] for r in rounds]),
+        "dbt_node_seconds": median_of_runs([r["dbt_node_seconds"] for r in rounds]),
+        "timings_seconds_each_round": {k: [r["timings_seconds"][k] for r in rounds] for k in last["timings_seconds"]},
+        "incremental": last["incremental"],
         "station_hour": station_hour(full),
         "quality": quality(full),
         "top_stations": top_stations(full),
         "shortage": shortage(full),
         "cohorts": cohorts(full),
         "seasonality": seasonality(full),
-    })
-    return out
+    }
 
 
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--src", default="data/sample", type=Path)
     ap.add_argument("--out", type=Path, help="write results json here")
+    ap.add_argument("--repeat", type=int, default=1, help="time the builds this many times and report the median")
     args = ap.parse_args(argv)
     with tempfile.TemporaryDirectory() as tmp:
-        res = run(args.src, Path(tmp))
+        res = run(args.src, Path(tmp), args.repeat)
     text = json.dumps(res, indent=2)
     print(text)
     if args.out:
