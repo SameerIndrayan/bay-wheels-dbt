@@ -54,6 +54,7 @@ flowchart LR
     SHORT --> APP
     COH --> APP
     SEA --> APP
+    MAN[(warehouse/target/manifest.json<br/>written by dbt build)] --> APP
 ```
 
 Star schema: `fct_trips` has one row per clean ride and foreign keys `start_date -> dim_date` and `dim_weather_day`, `start_hour -> dim_time_of_day`, `start_station_code` and `end_station_code -> dim_station`, `rider_type -> dim_rider_type`, `bike_type -> dim_bike_type`. Every key is checked with a dbt `relationships` test. `fct_station_hour` is a second fact at a coarser grain, one row per station and clock hour, with `station_code -> dim_station`, `flow_date -> dim_date` and `hour_of_day -> dim_time_of_day`.
@@ -204,6 +205,10 @@ Rain days (over 2 mm) average 5,284 trips and dry days (0 mm) 9,883, so a plain 
 
 Rain hurts weekends more than weekdays: -46.6% on the 21 weekend rain days against -32.6% on the 37 weekday rain days, which fits commuters riding anyway and leisure rides being dropped. Many cells hold one to four rain days, so single cells are noisy (the one October rain day lost only 2.7%); the weighted total is the number to quote.
 
+Lineage, from the `manifest.json` that `dbt build` writes. The page has a box to pick any of the 17 models under `models/marts` and draws what it reads from, raw table to staging to intermediate to the mart, with the dimensions it joins to dashed (taken from its `relationships` tests). For `fct_trips` on the full 2024 build the chain is `raw.trips -> stg_trips -> int_trips_validated -> fct_trips`, with 7 relationships tests to 6 dimensions (start and end station both point at `dim_station`) and 18 tests attached to the fact. The longest chain is `mart_station_shortage` with 11 models and sources: trips go `fct_trips -> int_station_hourly_flows -> fct_station_hour -> mart_rebalancing_shortage`, and `raw.stations` comes in through `dim_station`. `int_station_hourly_flows` sits in the intermediate folder but reads a mart, so the chain is ordered by what reads what, not by folder.
+
+![Lineage of fct_trips on the full 2024 build](docs/img/lineage_fct_trips.png)
+
 [docs/findings.md](docs/findings.md), written by `python -m quality.findings`, has one short finding per analysis with the query behind every number, so each one can be rerun with `python -m quality.findings --query <name>`.
 
 One finding from the cleaning: the 44 duplicate ride ids are rides that cross midnight on the last day of a month. They appear in both monthly files, once with milliseconds and once without, so counting the files naively double counts them.
@@ -250,6 +255,6 @@ streamlit run app/streamlit_app.py
 - The shortage rule uses today's GBFS capacity and assumes nothing about how many bikes a station held at midnight, so it only finds hours where a refill was certain. It does not see e-bikes locked beside a full station or docks out of service.
 - A station cohort follows a station code. Codes are renamed and stations moved, so a code change looks like one station leaving and a new one joining; the January cohort is left-censored, it holds every station already open when the files start.
 - The rain lift uses one daily weather point in San Francisco and does not know when in the day it rained; 2 mm that falls at 4 am counts the same as 2 mm at 5 pm. Public holidays are not marked, so 25 December (2,146 trips, dry) sits in the December weekday dry average and makes rain look a little less costly there. The month index compares months inside one year only, with a single year there is no year over year comparison.
-- The page charts rejects, station demand, the net flow heatmap, the cohort triangle and daily trips; the lineage panel and a data-quality tab are on the [roadmap](docs/ROADMAP.md). The daily chart marks rain days but does not adjust for season, the rain lift table above does that. The heatmap averages over every day, so a station that drains hard on a few days can still look pale; the circles and the shortage hours in the label come from the per-day running total, not from the average.
+- The page charts rejects, station demand, the net flow heatmap, the cohort triangle and daily trips, and shows the lineage of each mart; a data-quality tab is on the [roadmap](docs/ROADMAP.md). The lineage panel reads the manifest of the last `dbt build` in `warehouse/target` (or `BAY_WHEELS_TARGET`), so after editing a model it shows the old graph until the next build. It shows `ref()` and `source()` edges and relationships tests only; a join written without a test would not show as a dimension. The daily chart marks rain days but does not adjust for season, the rain lift table above does that. The heatmap averages over every day, so a station that drains hard on a few days can still look pale; the circles and the shortage hours in the label come from the per-day running total, not from the average.
 
 Data: Bay Wheels trip data is provided under the Bay Wheels System Data License Agreement; weather data by Open-Meteo under CC BY 4.0. This project is not affiliated with Lyft or Bay Wheels.
