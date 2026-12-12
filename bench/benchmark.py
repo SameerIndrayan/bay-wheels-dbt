@@ -77,6 +77,23 @@ def station_hour(db) -> dict:
     return {"rows": rows, "trips_out": int(outs), "trips_in": int(ins), "rows_from_two_source_months": shared}
 
 
+def shortage(db, n=10) -> dict:
+    # hours where the drain since midnight beat capacity, and the stations with the most of them
+    hours, stations, days = q(db, """select count(*) filter (where is_over_capacity),
+                                            count(distinct station_code) filter (where is_over_capacity),
+                                            count(distinct (station_code, flow_date)) filter (where is_over_capacity)
+                                     from marts.mart_rebalancing_shortage""")[0]
+    rated = q(db, "select count(*) from marts.mart_station_shortage where capacity is not null")[0][0]
+    top = q(db, f"""select shortage_rank, station_code, station_name, capacity, shortage_hours, shortage_days,
+                           typical_shortage_hour, worst_hour_start::varchar, worst_running_net_flow
+                    from marts.mart_station_shortage where shortage_hours > 0
+                    order by shortage_rank, station_code limit {n}""")
+    keys = ["rank", "code", "name", "capacity", "shortage_hours", "shortage_days", "typical_shortage_hour",
+            "worst_hour", "worst_running_net_flow"]
+    return {"shortage_hours": hours, "stations_with_shortage": stations, "station_days_with_shortage": days,
+            "stations_with_capacity": rated, "top_stations": [dict(zip(keys, r)) for r in top]}
+
+
 def run(src: Path, workdir: Path) -> dict:
     months = [TRIP_FILE.match(p.name).group(1) for p in trip_files(src)]
     if len(months) < 2:
@@ -130,6 +147,7 @@ def run(src: Path, workdir: Path) -> dict:
         "station_hour": station_hour(full),
         "quality": quality(full),
         "top_stations": top_stations(full),
+        "shortage": shortage(full),
     })
     return out
 
