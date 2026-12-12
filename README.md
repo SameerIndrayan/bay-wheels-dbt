@@ -50,6 +50,8 @@ flowchart LR
     FCT --> APP[Streamlit + Plotly page]
     REJ --> APP
     DEM --> APP
+    FSH --> APP
+    SHORT --> APP
 ```
 
 Star schema: `fct_trips` has one row per clean ride and foreign keys `start_date -> dim_date` and `dim_weather_day`, `start_hour -> dim_time_of_day`, `start_station_code` and `end_station_code -> dim_station`, `rider_type -> dim_rider_type`, `bike_type -> dim_bike_type`. Every key is checked with a dbt `relationships` test. `fct_station_hour` is a second fact at a coarser grain, one row per station and clock hour, with `station_code -> dim_station`, `flow_date -> dim_date` and `hour_of_day -> dim_time_of_day`.
@@ -140,6 +142,10 @@ Rebalancing shortages, from `mart_rebalancing_shortage`: an hour counts as a sho
 | 10 | Duboce Park (SF-L19) | 19 | 19 | 4 | 16 | 2024-11-14 16:00 (-27) |
 
 The top two hold 221 of the 683 hours. The deepest single-day drain at a station with a known capacity is Page St at Masonic Ave, -40 at 16:00 on 6 August against 32 docks. 41 stations seen in trips are no longer in the feed, so they have no capacity and no shortage count.
+
+The page has a heatmap of net flow (trips in minus trips out) by station and hour of day, averaged over the 366 days, for the 15 busiest stations and the 10 with the most shortage hours (22 stations, 3 are in both lists). Circles mark the stations that ran short at least once, at their most common shortage hour. Downtown hubs fill up in the morning and empty in the evening: Montgomery St BART gains 9.84 bikes on an average day in the 8:00 hour and loses 6.37 in the 17:00 hour. The stations that run short are the opposite, mostly in residential neighbourhoods: Koshland Park loses 9.54 bikes on an average day between 7:00 and 9:59 and gets 1.33 back between 16:00 and 18:59, so its running total since midnight stays low all day and it most often crosses its 27 docks at 18:00, long after the morning drain.
+
+![Net flow heatmap on the full 2024 warehouse](docs/img/net_flow_heatmap.png)
 
 Station cohorts, from `mart_station_cohort_retention`: the trip files have no rider id, so instead of rider cohorts each station is put in the cohort of the first month it had a clean trip, and the triangle shows the share of each cohort still active (at least one clean trip) 1, 2 and 3 months later and the member share of the cohort's rides. The files start in January 2024, so the January cohort is every station already running, 554 of the 585 station codes.
 
@@ -236,6 +242,6 @@ streamlit run app/streamlit_app.py
 - The shortage rule uses today's GBFS capacity and assumes nothing about how many bikes a station held at midnight, so it only finds hours where a refill was certain. It does not see e-bikes locked beside a full station or docks out of service.
 - A station cohort follows a station code. Codes are renamed and stations moved, so a code change looks like one station leaving and a new one joining; the January cohort is left-censored, it holds every station already open when the files start.
 - The rain lift uses one daily weather point in San Francisco and does not know when in the day it rained; 2 mm that falls at 4 am counts the same as 2 mm at 5 pm. Public holidays are not marked, so 25 December (2,146 trips, dry) sits in the December weekday dry average and makes rain look a little less costly there. The month index compares months inside one year only, with a single year there is no year over year comparison.
-- Station demand, hourly station flows, rebalancing shortages, station cohorts and weather seasonality are modelled; the Streamlit charts for them are on the [roadmap](docs/ROADMAP.md).
+- The page charts rejects, station demand and the net flow heatmap; the cohort triangle and seasonality charts are on the [roadmap](docs/ROADMAP.md). The heatmap averages over every day, so a station that drains hard on a few days can still look pale; the circles and the shortage hours in the label come from the per-day running total, not from the average.
 
 Data: Bay Wheels trip data is provided under the Bay Wheels System Data License Agreement; weather data by Open-Meteo under CC BY 4.0. This project is not affiliated with Lyft or Bay Wheels.
