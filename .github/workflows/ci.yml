@@ -20,6 +20,8 @@ jobs:
         run: python -m pytest -v
       - name: dbt build on the committed real extract
         run: python -m pipeline.run --src data/sample --full-refresh
+      - name: dbt docs on the committed extract, fails if a column is undescribed or stale
+        run: python -m pipeline.docs --check
       - name: benchmark on the committed extract
         run: python -m bench.benchmark --src data/sample
       - name: data quality report on the committed extract

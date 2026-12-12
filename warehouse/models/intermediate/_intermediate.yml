@@ -8,6 +8,40 @@ models:
       incremental by source file: a new month is validated alone and its ride ids are looked up in the rows already
       here to find copies from earlier files. a month that sorts before one already validated needs a full refresh.
     columns:
+      - name: ride_id
+        description: bay wheels ride id as in stg_trips, can be blank or repeated here
+      - name: bike_type
+        description: classic_bike or electric_bike as published
+      - name: started_at
+        description: ride start, local pacific time, null if it did not parse
+      - name: ended_at
+        description: ride end, local pacific time, null if it did not parse
+      - name: duration_seconds
+        description: ended_at minus started_at in seconds, negative when the end is before the start
+      - name: start_station_code
+        description: short station code, null for a dockless start
+      - name: start_station_name
+        description: station name as written in the trip file
+      - name: end_station_code
+        description: short station code of the end station, null for a dockless end
+      - name: end_station_name
+        description: end station name as written in the trip file
+      - name: start_lat
+        description: start latitude
+      - name: start_lon
+        description: start longitude
+      - name: end_lat
+        description: end latitude, null when the bike was never docked or locked
+      - name: end_lon
+        description: end longitude
+      - name: rider_type
+        description: member or casual as published, anything else fails unknown_rider_type
+      - name: source_file
+        description: trip file the row came from
+      - name: source_month
+        description: first day of the month the source file covers, the unit the incremental runs load by
+      - name: loaded_at
+        description: load time of the raw row
       - name: ride_id_copy
         description: 1 for the first row with this ride_id, ordered by source file then start time, counted across files
       - name: reject_reason

@@ -209,6 +209,18 @@ Lineage, from the `manifest.json` that `dbt build` writes. The page has a box to
 
 ![Lineage of fct_trips on the full 2024 build](docs/img/lineage_fct_trips.png)
 
+The same lineage in the dbt docs site, from `dbt docs generate` on the full 2024 build. The docs graph for `fct_trips` opens with `--select +fct_trips+`, everything above and below it: 25 nodes, `raw.trips`, 12 models and 12 singular tests (dbt docs hides the generic unique, not_null and relationships tests, which is why the dimensions do not show here and the page above takes them from the tests instead). Below the fact the graph shows which analyses would change if `fct_trips` changed: station demand, the daily and rain marts, the cohort pair and, through `int_station_hourly_flows` and `fct_station_hour`, the shortage marts. The capture script reads the nodes the page drew and stops if they differ from the ones worked out from `manifest.json`.
+
+![dbt docs lineage graph of fct_trips on the full 2024 build](docs/img/dbt_docs_lineage_fct_trips.png)
+
+To regenerate it (needs `pip install playwright` and a local Chrome):
+
+```bash
+python scripts/docs_lineage.py   # dbt docs generate, then headless chrome saves docs/img/dbt_docs_lineage_fct_trips.png
+```
+
+`python -m pipeline.docs` alone writes the site to `warehouse/target_docs/` (open `static_index.html`, no server needed) and checks that every column in the warehouse has a description and every described column exists; on the full build all 230 columns of the 22 models pass. `--check` makes that a failure, and CI runs it.
+
 The page has two tabs, Analyses and Data quality. The Data quality tab shows the reconciliation per trip file (12 files, raw lines = rows in `fct_trips` + rejected rows in each, 0 unexplained), the rejects by reason, a grid of rejects by reason and source month, and the every-rule table from `trip_rule_failures`. The grid is colored by the share of each file, so months of different size compare: under_60_seconds is 2.00% to 2.58% of each file from January to May and 0.66% to 0.90% from June to December. All 44 duplicate_ride_id rows are in the June file and started on 31 May, between 18:28 and 23:59.
 
 ![Rejected rows by reason and source month on the full 2024 build](docs/img/rejects_by_reason_month.png)
@@ -241,6 +253,7 @@ python -m pipeline.run --src data/raw --full-refresh
 python -m bench.benchmark --src data/raw
 python -m quality.dq_report   # writes docs/dq_report.md from warehouse/bay_wheels.duckdb
 python -m quality.findings    # writes docs/findings.md, --check tells you if it still matches the warehouse
+python -m pipeline.docs       # dbt docs site in warehouse/target_docs, open static_index.html
 
 # the page
 streamlit run app/streamlit_app.py

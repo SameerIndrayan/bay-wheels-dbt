@@ -15,3 +15,4 @@ logs/
 dq_report_sample.md
 findings_sample.md
 .jobmax_pr.json
+warehouse/target_docs/
