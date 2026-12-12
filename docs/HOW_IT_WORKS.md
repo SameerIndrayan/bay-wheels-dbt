@@ -1,0 +1,92 @@
+# How it works
+
+Written for someone who knows Python, pandas and SQL basics but has not used dbt or built a warehouse.
+
+## ELT, not ETL
+
+ETL cleans data before it is stored. ELT stores the raw data first, unchanged, and does the cleaning inside the database with SQL. The advantage: when a cleaning rule turns out to be wrong you change the SQL and rebuild, you never have to download again, and you can always compare the cleaned table to the raw rows.
+
+Here:
+
+- **E**xtract is `extract/download.py`. It saves the files and a `manifest.json` that says where each file came from, when, how big it was and its sha256 hash (a fingerprint that changes if one byte changes).
+- **L**oad is `extract/load_raw.py`. It puts each file into DuckDB under the `raw` schema without changing any value. Every trip column is stored as text, even dates and numbers, so nothing is lost if a value is malformed. Each row gets `_source_file` (which file it came from) and `_loaded_at`. A `load_log` table counts rows per file.
+- **T**ransform is dbt.
+
+## DuckDB
+
+DuckDB is a database that lives in one file, like SQLite, but is built for analytics (scanning millions of rows and aggregating). No server is needed. `warehouse/bay_wheels.duckdb` is the whole warehouse.
+
+## dbt
+
+dbt is a tool that runs SQL `select` statements in the right order and saves each result as a view or table. Each `.sql` file in `warehouse/models/` is one model. Inside a model, `{{ ref('stg_trips') }}` means "the table made by stg_trips"; dbt uses those references to work out the order (the lineage graph). `{{ source('raw', 'trips') }}` points at a table that dbt did not make, the raw data.
+
+`dbt build` does everything: loads the seeds (small CSVs in `seeds/`), builds the models in order, and runs the tests after each model.
+
+`.yml` files next to the models hold the description of each column and the tests.
+
+## The layers
+
+1. **staging** (views): one model per source. Rename columns, cast types (`try_cast` returns null instead of crashing on bad values), pull rows out of the JSON documents. No rows are removed.
+2. **intermediate** (views): `int_trips_validated` adds one true/false column per cleaning rule and then `reject_reason`, which is the *first* rule the row fails. Using the first rule means every bad row is counted exactly once, so the reject counts add up.
+3. **marts** (tables): what an analyst queries. The star schema plus analysis tables.
+
+## The cleaning rules, in order
+
+| Rule | Why |
+|---|---|
+| missing_ride_id | cannot be a key |
+| duplicate_ride_id | the same ride twice; the first copy (earlier file) is kept |
+| missing_timestamp | start or end time missing or not a date |
+| end_before_start | impossible |
+| over_24_hours | most likely a bike that was not docked properly or went missing, not a ride |
+| under_60_seconds | false starts, re-docks |
+| missing_start_location | cannot place the ride |
+| missing_end_location | no end station and no end point, the bike was never returned |
+| outside_bay_area | a point outside lat 36.9 to 38.2, lon -123.1 to -121.5, usually a GPS error like 0,0 |
+| same_station_under_2_min | took a bike out and put it straight back |
+| unknown_rider_type / unknown_bike_type | values outside the known lists |
+
+Dockless rides (no station id) are kept and flagged, because they are real rides.
+
+## Window functions used
+
+A window function computes a value for each row using other rows, without collapsing the rows like `group by` does.
+
+- `row_number() over (partition by ride_id order by source_file, started_at)` numbers the copies of each ride id: 1 for the first, 2 for the next. Anything above 1 is a duplicate.
+- `rank() over (order by trips_started desc)` gives the busiest station rank 1. Ties get the same rank and the next rank is skipped (1, 2, 2, 4).
+- `sum(trips_started) over ()` with an empty window is the grand total on every row, so `trips_started / sum(...) over ()` is the share.
+- `sum(trips_started) over (order by trips_started desc rows between unbounded preceding and current row)` is a running total down the ranking: "the top N stations hold X% of starts".
+- `ntile(4) over (order by trips_started desc)` splits stations into four equal-sized groups.
+
+## Star schema
+
+A star schema has one **fact** table in the middle (things that happened, here rides) and **dimension** tables around it (descriptions: stations, dates, rider types, bike types). The fact holds keys that point to the dimensions. Analysts join the fact to whichever dimensions they need.
+
+- `fct_trips`: one row per clean ride (the "grain"). Keys: `start_date`, `start_station_code`, `end_station_code`, `rider_type`, `bike_type`. Measures: `duration_seconds`, `distance_km` (straight-line, haversine formula).
+- `dim_station`: one row per station code. Built from the GBFS feed plus any code seen in trips that the feed no longer lists, so every key in the fact has a match.
+- `dim_date`: one row per day of 2024, with weekday and weekend flags.
+- `dim_rider_type`, `dim_bike_type`: from seed CSVs.
+
+Natural keys (the codes themselves) are used instead of generated surrogate ids because they are stable and readable.
+
+## Incremental model
+
+`fct_trips` is `materialized='incremental'`. The first run builds it from everything. On later runs dbt only inserts rows whose `source_file` is not in the table yet:
+
+```sql
+{% if is_incremental() %}
+  and source_file not in (select distinct source_file from {{ this }})
+{% endif %}
+```
+
+So adding January 2025 only processes January 2025. `unique_key='ride_id'` with `delete+insert` means a re-processed ride replaces its old row instead of duplicating it. `tests/test_incremental.py` checks that building month by month gives exactly the same table as one full rebuild.
+
+## The tests
+
+- **Generic dbt tests** in the `.yml` files: `unique` and `not_null` on every key, `relationships` (every key in the fact exists in its dimension), `accepted_values` (rider type is member or casual).
+- **Singular dbt tests** in `warehouse/tests/`: a SQL query that should return zero rows. If it returns rows, the test fails and those rows are the evidence. Four check that no impossible trip reaches the fact table. `assert_raw_reconciles` checks, per source file, raw rows = fact rows + rejected rows. `assert_station_demand_shares_sum_to_one` checks the window function maths.
+- **pytest** in `tests/`: runs the whole pipeline on `tests/fixtures/mini/`, 22 made-up trips each built to hit one rule, and compares results with answers worked out by hand (for example 0.01 degree of latitude is 1.112 km). It also tests the download manifest, the loader's handling of new columns, the incremental logic on the real extract, and the Streamlit page.
+
+## The page
+
+`app/streamlit_app.py` reads the marts with DuckDB. Each chart has a "How this number is made" box with the exact SQL and a CSV download of the rows behind it. If the download manifest lists a file that failed, the page says so instead of showing a partial number as complete.
