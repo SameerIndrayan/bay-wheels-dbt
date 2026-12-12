@@ -31,3 +31,41 @@ def test_cohort_numbers_on_fixture(mini):
     assert got["station_months"] == 3 and got["station_months_after_a_gap"] == 0
     assert got["triangle"] == [{"cohort": "2024-01", "stations": 3, "active_m1": None, "active_m2": None, "active_m3": None,
                                 "member_share_m0": 0.5, "member_share_m3": None}]
+
+
+def test_rows_differ_counts_both_ways(tmp_path):
+    import duckdb
+    from bench.benchmark import rows_differ
+    # a has 1 twice and 2, b has 1 2 3, so a extra 1 one way and 3 the other way, 2 rows differ
+    for name, rows in (("a", [1, 1, 2]), ("b", [1, 2, 3])):
+        con = duckdb.connect(str(tmp_path / f"{name}.duckdb"))
+        con.execute("create schema s; create table s.t (x int)")
+        con.executemany("insert into s.t values (?)", [[r] for r in rows])
+        con.close()
+    assert rows_differ(tmp_path / "a.duckdb", tmp_path / "b.duckdb", "s.t", "x") == 2
+    assert rows_differ(tmp_path / "a.duckdb", tmp_path / "a.duckdb", "s.t", "x") == 0
+
+
+def test_model_seconds_reads_one_model(tmp_path):
+    import json
+    from bench.benchmark import model_seconds
+    # a test whose name ends the same way must not be counted
+    (tmp_path / "run_results.json").write_text(json.dumps({"results": [
+        {"unique_id": "model.bay_wheels.int_trips_validated", "execution_time": 1.2344},
+        {"unique_id": "model.bay_wheels.fct_trips", "execution_time": 9.0},
+        {"unique_id": "test.bay_wheels.int_trips_validated", "execution_time": 5.0},
+    ]}))
+    assert model_seconds(tmp_path, "int_trips_validated") == 1.234
+
+
+def test_split_seconds_sums_models_and_tests(tmp_path):
+    import json
+    from bench.benchmark import split_seconds
+    # seeds are neither, 1.5 + 0.25 model seconds and 2.0 test seconds
+    (tmp_path / "run_results.json").write_text(json.dumps({"results": [
+        {"unique_id": "model.bay_wheels.a", "execution_time": 1.5},
+        {"unique_id": "model.bay_wheels.b", "execution_time": 0.25},
+        {"unique_id": "test.bay_wheels.c", "execution_time": 2.0},
+        {"unique_id": "seed.bay_wheels.d", "execution_time": 9.0},
+    ]}))
+    assert split_seconds(tmp_path) == {"models": 1.75, "tests": 2.0}

@@ -34,6 +34,35 @@ def test_counts(target: Path) -> dict:
     return {"tests_total": len(tests), "tests_passed": sum(r["status"] == "pass" for r in tests)}
 
 
+def model_seconds(target: Path, name: str) -> float:
+    # time dbt spent on one model in the last run, from run_results.json
+    res = json.loads((target / "run_results.json").read_text())["results"]
+    return round(sum(r["execution_time"] for r in res if r["unique_id"].split(".")[-1] == name
+                     and r["unique_id"].startswith("model.")), 3)
+
+
+def split_seconds(target: Path) -> dict:
+    # where the last dbt run spent its time, summed over models and over tests, the rest is dbt start-up and threads
+    res = json.loads((target / "run_results.json").read_text())["results"]
+    total = lambda kind: round(sum(r["execution_time"] for r in res if r["unique_id"].startswith(kind + ".")), 3)
+    return {"models": total("model"), "tests": total("test")}
+
+
+VALIDATED_COLS = "ride_id, source_file, started_at, ride_id_copy, reject_reason, rules_failed"
+
+
+def rows_differ(a, b, table: str, cols: str) -> int:
+    # rows in one warehouse but not the other, both ways, 0 means the two tables match row for row
+    con = duckdb.connect()
+    try:
+        con.execute(f"attach '{a}' as a (read_only)")
+        con.execute(f"attach '{b}' as b (read_only)")
+        return con.execute(f"""select (select count(*) from (select {cols} from a.{table} except all select {cols} from b.{table}))
+                                    + (select count(*) from (select {cols} from b.{table} except all select {cols} from a.{table}))""").fetchone()[0]
+    finally:
+        con.close()
+
+
 def mart_doc_coverage(db, target: Path) -> dict:
     # documented columns from the dbt manifest vs real columns in the marts schema
     manifest = json.loads((target / "manifest.json").read_text())
@@ -154,6 +183,8 @@ def run(src: Path, workdir: Path) -> dict:
     _, load_s = timed(lambda: load_all(src, str(full), replace=True))
     _, full_s = timed(lambda: run_dbt(["build", "--full-refresh"], str(full), target))
     out = {"tests": test_counts(target), "docs": mart_doc_coverage(full, target)}
+    validate_full_s = model_seconds(target, "int_trips_validated")
+    full_split = split_seconds(target)
 
     # 2 incremental: build all but the last month, then add the last month
     inc = workdir / "inc.duckdb"
@@ -163,6 +194,8 @@ def run(src: Path, workdir: Path) -> dict:
     hours_before = q(inc, "select count(*) from marts.fct_station_hour")[0][0]
     _, inc_load_s = timed(lambda: load_all(src, str(inc), months=months))
     _, inc_s = timed(lambda: run_dbt(["build"], str(inc), target))
+    validate_inc_s = model_seconds(target, "int_trips_validated")
+    inc_split = split_seconds(target)
     after = q(inc, "select count(*) from marts.fct_trips")[0][0]
     hours_after = q(inc, "select count(*) from marts.fct_station_hour")[0][0]
     # station hours the new month touched, these were rebuilt from every month
@@ -171,9 +204,11 @@ def run(src: Path, workdir: Path) -> dict:
 
     # 3 no new file, the fact table should not change
     _, noop_s = timed(lambda: run_dbt(["build"], str(inc), target))
+    noop_split = split_seconds(target)
     after_noop = q(inc, "select count(*) from marts.fct_trips")[0][0]
     same = q(inc, "select count(*) from marts.fct_trips")[0][0] == q(full, "select count(*) from marts.fct_trips")[0][0]
     hours_same = q(inc, STATION_HOUR) == q(full, STATION_HOUR)
+    validated_diff = rows_differ(inc, full, "intermediate.int_trips_validated", VALIDATED_COLS)  # loaded_at left out, it differs per warehouse
 
     out.update({
         "source": str(src),
@@ -185,13 +220,18 @@ def run(src: Path, workdir: Path) -> dict:
             "load_raw_one_new_month": inc_load_s,
             "dbt_build_incremental_one_new_month": inc_s,
             "dbt_build_no_new_data": noop_s,
+            "int_trips_validated_full_refresh": validate_full_s,
+            "int_trips_validated_incremental_one_new_month": validate_inc_s,
         },
+        # summed per node, with 4 threads these can add up to more than the wall time above
+        "dbt_node_seconds": {"full_refresh": full_split, "incremental_one_new_month": inc_split, "no_new_data": noop_split},
         "incremental": {
             "fct_rows_before": before, "fct_rows_inserted_for_new_month": after - before,
             "fct_rows_inserted_on_noop_run": after_noop - after, "matches_full_refresh_row_count": same,
             "station_hour_rows_before": hours_before, "station_hour_rows_rebuilt_for_new_month": hours_rebuilt,
             "station_hour_rows_added_for_new_month": hours_after - hours_before,
             "station_hour_matches_full_refresh_row_for_row": hours_same,
+            "validated_rows_differing_from_full_refresh": validated_diff,
         },
         "station_hour": station_hour(full),
         "quality": quality(full),

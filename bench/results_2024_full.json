@@ -24,11 +24,27 @@
   ],
   "machine": "Darwin arm64, python 3.12.14, duckdb 2.0.1",
   "timings_seconds": {
-    "load_raw_all_months": 5.446,
-    "dbt_build_full_refresh": 7.093,
-    "load_raw_one_new_month": 0.615,
-    "dbt_build_incremental_one_new_month": 5.212,
-    "dbt_build_no_new_data": 5.041
+    "load_raw_all_months": 4.678,
+    "dbt_build_full_refresh": 7.941,
+    "load_raw_one_new_month": 0.594,
+    "dbt_build_incremental_one_new_month": 4.574,
+    "dbt_build_no_new_data": 4.118,
+    "int_trips_validated_full_refresh": 0.589,
+    "int_trips_validated_incremental_one_new_month": 0.428
+  },
+  "dbt_node_seconds": {
+    "full_refresh": {
+      "models": 4.77,
+      "tests": 3.243
+    },
+    "incremental_one_new_month": {
+      "models": 2.699,
+      "tests": 3.148
+    },
+    "no_new_data": {
+      "models": 2.094,
+      "tests": 3.288
+    }
   },
   "incremental": {
     "fct_rows_before": 3080918,
@@ -38,7 +54,8 @@
     "station_hour_rows_before": 1667296,
     "station_hour_rows_rebuilt_for_new_month": 137248,
     "station_hour_rows_added_for_new_month": 137242,
-    "station_hour_matches_full_refresh_row_for_row": true
+    "station_hour_matches_full_refresh_row_for_row": true,
+    "validated_rows_differing_from_full_refresh": 0
   },
   "station_hour": {
     "rows": 1804538,
