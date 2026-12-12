@@ -73,6 +73,42 @@ models:
         description: first day of the month the source file covers
         tests: [not_null]
 
+  - name: fct_station_hour
+    description: >
+      one row per station and clock hour with at least one clean trip out or in. built incrementally by source month,
+      a new month rebuilds every station hour its trips touch from all months so hours on a month boundary stay whole.
+    columns:
+      - name: station_code
+        description: station short code, joins to dim_station
+        tests:
+          - not_null
+          - relationships:
+              arguments: {to: ref('dim_station'), field: station_code}
+      - name: hour_start
+        description: clock hour, local time truncated to the hour. with station_code the grain of the table
+        tests: [not_null]
+      - name: flow_date
+        description: local date of hour_start, can be the day after the source month ends for rides docked after midnight
+        tests: [not_null]
+      - name: hour_of_day
+        description: hour 0 to 23 of hour_start, joins to dim_time_of_day
+        tests:
+          - not_null
+          - relationships:
+              arguments: {to: ref('dim_time_of_day'), field: hour}
+      - name: trips_out
+        description: clean trips that started here in this hour
+        tests: [not_null]
+      - name: trips_in
+        description: clean trips that ended here in this hour
+        tests: [not_null]
+      - name: net_flow
+        description: trips_in minus trips_out, negative means the station lost bikes this hour
+        tests: [not_null]
+      - name: source_months
+        description: source months whose trips are counted in this row, sorted. an incremental run uses it to find months not loaded yet
+        tests: [not_null]
+
   - name: trip_rejects
     description: raw trip lines left out of fct_trips, one row per line with the first rule it failed
     columns:

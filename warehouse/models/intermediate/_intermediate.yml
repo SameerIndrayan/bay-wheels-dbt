@@ -47,3 +47,24 @@ models:
         description: member_casual not member or casual
       - name: fails_unknown_bike_type
         description: rideable_type not classic_bike or electric_bike
+
+  - name: int_station_hourly_flows
+    description: >
+      clean trips out and in per station, clock hour and source month. a trip is out at the hour it started and
+      in at the hour it was docked, so one ride can land in two different hours. dockless ends of a ride are left out.
+    columns:
+      - name: station_code
+        description: station short code
+        tests: [not_null]
+      - name: hour_start
+        description: clock hour the trips fall in, the start time truncated to the hour
+        tests: [not_null]
+      - name: source_month
+        description: month of the trip file the trips came from, the unit fct_station_hour loads by
+        tests: [not_null]
+      - name: trips_out
+        description: clean trips that started at the station in this hour
+      - name: trips_in
+        description: clean trips that ended at the station in this hour
+      - name: net_flow
+        description: trips_in minus trips_out, negative means the station lost bikes that hour
