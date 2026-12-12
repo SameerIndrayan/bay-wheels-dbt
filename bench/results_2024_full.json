@@ -1,11 +1,11 @@
 {
   "tests": {
-    "tests_total": 47,
-    "tests_passed": 47
+    "tests_total": 57,
+    "tests_passed": 57
   },
   "docs": {
-    "mart_columns": 64,
-    "mart_columns_described": 64
+    "mart_columns": 72,
+    "mart_columns_described": 72
   },
   "source": "data/raw",
   "months": [
@@ -24,11 +24,11 @@
   ],
   "machine": "Darwin arm64, python 3.12.14, duckdb 2.0.1",
   "timings_seconds": {
-    "load_raw_all_months": 5.21,
-    "dbt_build_full_refresh": 4.914,
-    "load_raw_one_new_month": 0.64,
-    "dbt_build_incremental_one_new_month": 3.462,
-    "dbt_build_no_new_data": 3.362
+    "load_raw_all_months": 4.996,
+    "dbt_build_full_refresh": 5.221,
+    "load_raw_one_new_month": 0.613,
+    "dbt_build_incremental_one_new_month": 3.816,
+    "dbt_build_no_new_data": 3.756
   },
   "incremental": {
     "fct_rows_before": 3080918,

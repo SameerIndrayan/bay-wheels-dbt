@@ -21,6 +21,35 @@ raw rows 3,353,269 = fct_trips 3,297,278 + rejected 55,991 + unexplained 0 (1.67
 | unknown_bike_type | 1 | <0.001 | 0.002 |
 | **total** | **55,991** | **1.670** | 100.000 |
 
+## Every rule each rejected row breaks
+
+The table above counts each row once, under its first failing rule, so a row that breaks a later rule too is invisible under that later rule. This table counts a row under every rule it breaks (from `marts.trip_rule_failures`), so the rows column can add up to more than the rejected total.
+
+32,230 of 55,991 rejected rows break more than one rule, 88,224 rule failures in all.
+
+| Rule | Rows breaking it | % of raw | Counted as first reason | Hidden by an earlier rule |
+|---|---:|---:|---:|---:|
+| under_60_seconds | 44,133 | 1.316 | 44,133 | 0 |
+| same_station_under_2_min | 42,244 | 1.260 | 10,878 | 31,366 |
+| over_24_hours | 893 | 0.027 | 891 | 2 |
+| missing_end_location | 859 | 0.026 | 3 | 856 |
+| duplicate_ride_id | 44 | 0.001 | 44 | 0 |
+| end_before_start | 39 | 0.001 | 39 | 0 |
+| unknown_bike_type | 8 | <0.001 | 1 | 7 |
+| outside_bay_area | 4 | <0.001 | 2 | 2 |
+
+Where the overlap is:
+
+| Counted under (first reason) | Also breaks | Rows |
+|---|---|---:|
+| under_60_seconds | same_station_under_2_min | 31,353 |
+| over_24_hours | missing_end_location | 854 |
+| end_before_start | same_station_under_2_min | 13 |
+| under_60_seconds | unknown_bike_type | 7 |
+| duplicate_ride_id | missing_end_location | 2 |
+| duplicate_ride_id | over_24_hours | 2 |
+| under_60_seconds | outside_bay_area | 2 |
+
 ## Rejected rows by source month
 
 Month is the file a row came from, not the day the ride started. A ride that crosses midnight at month end can be published in both files, the later copy is rejected as duplicate_ride_id.
