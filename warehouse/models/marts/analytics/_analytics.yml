@@ -31,3 +31,78 @@ models:
         description: running share of starts from rank 1 down to this station, reaches 1 at the last station
       - name: demand_quartile
         description: 1 is the busiest quarter of stations, 4 the quietest
+
+  - name: mart_rebalancing_shortage
+    description: >
+      one row per station and clock hour from fct_station_hour with the running net flow since midnight
+      (SUM OVER partition by station and day, ordered by hour) and since the first of the month. an hour where the
+      bikes lost since midnight are more than the station's gbfs capacity is flagged: even a full station at midnight
+      would be empty by then, so bikes must have been brought in by van. hours with no trips have no row and add 0.
+    columns:
+      - name: station_code
+        description: station short code
+        tests: [not_null]
+      - name: hour_start
+        description: clock hour, with station_code the grain
+        tests: [not_null]
+      - name: flow_date
+        description: local date of hour_start, the running net flow restarts at 0 each day
+        tests: [not_null]
+      - name: flow_month
+        description: first day of the month of hour_start, the month running net flow restarts at 0 each month
+        tests: [not_null]
+      - name: hour_of_day
+        description: hour 0 to 23 of hour_start
+      - name: trips_out
+        description: clean trips that started here in this hour
+      - name: trips_in
+        description: clean trips that ended here in this hour
+      - name: net_flow
+        description: trips_in minus trips_out in this hour
+      - name: running_net_flow
+        description: sum of net_flow from midnight up to and including this hour, negative means the station lost bikes since midnight
+        tests: [not_null]
+      - name: month_running_net_flow
+        description: sum of net_flow from the first of the month up to and including this hour
+        tests: [not_null]
+      - name: cumulative_net_outflow
+        description: bikes lost since midnight, minus running_net_flow, 0 when the station is up on the day
+      - name: capacity
+        description: docks today from the gbfs snapshot, null when the code is no longer in the feed
+      - name: is_over_capacity
+        description: true when cumulative_net_outflow is more than capacity, null when capacity is unknown
+
+  - name: mart_station_shortage
+    description: >
+      one row per station with at least one station hour. the worst hour is the hour with the lowest running net flow
+      since midnight over the whole period (ROW_NUMBER, the earliest hour wins a tie). shortage hours and days count
+      hours flagged is_over_capacity in mart_rebalancing_shortage, and stations are ranked on shortage hours (RANK).
+    columns:
+      - name: station_code
+        description: station short code
+        tests: [unique, not_null]
+      - name: station_name
+        description: station name from dim_station
+      - name: capacity
+        description: docks today from the gbfs snapshot
+      - name: active_hours
+        description: station hours with at least one trip out or in
+        tests: [not_null]
+      - name: worst_hour_start
+        description: the hour with the lowest running net flow since midnight
+        tests: [not_null]
+      - name: worst_hour_of_day
+        description: hour 0 to 23 of worst_hour_start
+      - name: worst_running_net_flow
+        description: running net flow at the worst hour
+        tests: [not_null]
+      - name: worst_cumulative_net_outflow
+        description: bikes lost since midnight at the worst hour, 0 if the station never dropped below its midnight count
+      - name: shortage_hours
+        description: station hours where the drain since midnight is more than capacity, null when capacity is unknown
+      - name: shortage_days
+        description: days with at least one shortage hour, null when capacity is unknown
+      - name: typical_shortage_hour
+        description: the hour of day that shows up most often among the shortage hours, null if there are none
+      - name: shortage_rank
+        description: rank by shortage_hours, 1 has the most, ties share a rank, null when capacity is unknown

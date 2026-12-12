@@ -1,0 +1,4 @@
+{"last_updated": 0, "data": {"stations": [
+ {"station_id": "uuid-s", "short_name": "TS-S", "name": "Test Small", "lat": 37.7749, "lon": -122.4194, "capacity": 2, "region_id": "3"},
+ {"station_id": "uuid-b", "short_name": "TS-B", "name": "Test B", "lat": 37.7849, "lon": -122.4194, "capacity": 15, "region_id": "3"}
+]}}

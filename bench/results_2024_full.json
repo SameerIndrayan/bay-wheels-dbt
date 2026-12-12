@@ -1,11 +1,11 @@
 {
   "tests": {
-    "tests_total": 85,
-    "tests_passed": 85
+    "tests_total": 98,
+    "tests_passed": 98
   },
   "docs": {
-    "mart_columns": 92,
-    "mart_columns_described": 92
+    "mart_columns": 117,
+    "mart_columns_described": 117
   },
   "source": "data/raw",
   "months": [
@@ -24,11 +24,11 @@
   ],
   "machine": "Darwin arm64, python 3.12.14, duckdb 2.0.1",
   "timings_seconds": {
-    "load_raw_all_months": 4.69,
-    "dbt_build_full_refresh": 5.617,
-    "load_raw_one_new_month": 0.8,
-    "dbt_build_incremental_one_new_month": 3.894,
-    "dbt_build_no_new_data": 3.753
+    "load_raw_all_months": 4.888,
+    "dbt_build_full_refresh": 5.876,
+    "load_raw_one_new_month": 0.587,
+    "dbt_build_incremental_one_new_month": 4.349,
+    "dbt_build_no_new_data": 4.136
   },
   "incremental": {
     "fct_rows_before": 3080918,
@@ -159,5 +159,123 @@
       "trips_started": 22225,
       "share_pct": 0.71
     }
-  ]
+  ],
+  "shortage": {
+    "shortage_hours": 683,
+    "stations_with_shortage": 46,
+    "station_days_with_shortage": 198,
+    "stations_with_capacity": 544,
+    "top_stations": [
+      {
+        "rank": 1,
+        "code": "SF-K21",
+        "name": "Koshland Park",
+        "capacity": 27,
+        "shortage_hours": 130,
+        "shortage_days": 36,
+        "typical_shortage_hour": 18,
+        "worst_hour": "2024-06-11 18:00:00",
+        "worst_running_net_flow": -39
+      },
+      {
+        "rank": 2,
+        "code": "SF-E20",
+        "name": "Webster St at Clay St",
+        "capacity": 19,
+        "shortage_hours": 91,
+        "shortage_days": 24,
+        "typical_shortage_hour": 16,
+        "worst_hour": "2024-09-11 19:00:00",
+        "worst_running_net_flow": -26
+      },
+      {
+        "rank": 3,
+        "code": "SF-D24",
+        "name": "Leavenworth St at Broadway",
+        "capacity": 19,
+        "shortage_hours": 50,
+        "shortage_days": 15,
+        "typical_shortage_hour": 18,
+        "worst_hour": "2024-05-19 11:00:00",
+        "worst_running_net_flow": -28
+      },
+      {
+        "rank": 4,
+        "code": "SF-K20",
+        "name": "Pierce St at Haight St",
+        "capacity": 27,
+        "shortage_hours": 43,
+        "shortage_days": 9,
+        "typical_shortage_hour": 16,
+        "worst_hour": "2024-09-17 21:00:00",
+        "worst_running_net_flow": -39
+      },
+      {
+        "rank": 5,
+        "code": "SF-K19",
+        "name": "Page St at Scott St",
+        "capacity": 27,
+        "shortage_hours": 41,
+        "shortage_days": 11,
+        "typical_shortage_hour": 17,
+        "worst_hour": "2024-12-11 15:00:00",
+        "worst_running_net_flow": -37
+      },
+      {
+        "rank": 6,
+        "code": "SF-F23",
+        "name": "Polk St at Post St",
+        "capacity": 21,
+        "shortage_hours": 36,
+        "shortage_days": 9,
+        "typical_shortage_hour": 16,
+        "worst_hour": "2024-08-01 15:00:00",
+        "worst_running_net_flow": -26
+      },
+      {
+        "rank": 7,
+        "code": "SF-J18",
+        "name": "Grove St at Divisadero St",
+        "capacity": 27,
+        "shortage_hours": 31,
+        "shortage_days": 6,
+        "typical_shortage_hour": 13,
+        "worst_hour": "2024-12-11 12:00:00",
+        "worst_running_net_flow": -33
+      },
+      {
+        "rank": 8,
+        "code": "SF-F26",
+        "name": "Union Square",
+        "capacity": 15,
+        "shortage_hours": 23,
+        "shortage_days": 8,
+        "typical_shortage_hour": 14,
+        "worst_hour": "2024-05-23 16:00:00",
+        "worst_running_net_flow": -24
+      },
+      {
+        "rank": 9,
+        "code": "SF-K15-2",
+        "name": "Fell St at Clayton St",
+        "capacity": 27,
+        "shortage_hours": 20,
+        "shortage_days": 6,
+        "typical_shortage_hour": 14,
+        "worst_hour": "2024-08-08 18:00:00",
+        "worst_running_net_flow": -39
+      },
+      {
+        "rank": 10,
+        "code": "SF-L19",
+        "name": "Duboce Park",
+        "capacity": 19,
+        "shortage_hours": 19,
+        "shortage_days": 4,
+        "typical_shortage_hour": 16,
+        "worst_hour": "2024-11-14 16:00:00",
+        "worst_running_net_flow": -27
+      }
+    ]
+  }
 }

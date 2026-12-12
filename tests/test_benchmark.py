@@ -1,4 +1,4 @@
-from bench.benchmark import quality, station_hour, top_stations
+from bench.benchmark import quality, shortage, station_hour, top_stations
 
 
 def test_quality_numbers_on_fixture(mini):
@@ -17,3 +17,9 @@ def test_top_stations_on_fixture(mini):
 def test_station_hour_numbers_on_fixture(mini):
     # one source file so no hour is shared by two months, 7 hours with 5 outs and 5 ins as in test_models
     assert station_hour(mini.path) == {"rows": 7, "trips_out": 5, "trips_in": 5, "rows_from_two_source_months": 0}
+
+
+def test_shortage_numbers_on_fixture(mini):
+    # no station in the mini fixture loses more bikes than it has docks, ts-a ts-b ts-old have hours, ts-old has no capacity so 2 are rated
+    assert shortage(mini.path) == {"shortage_hours": 0, "stations_with_shortage": 0, "station_days_with_shortage": 0,
+                                   "stations_with_capacity": 2, "top_stations": []}

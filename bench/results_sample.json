@@ -1,11 +1,11 @@
 {
   "tests": {
-    "tests_total": 85,
-    "tests_passed": 85
+    "tests_total": 98,
+    "tests_passed": 98
   },
   "docs": {
-    "mart_columns": 92,
-    "mart_columns_described": 92
+    "mart_columns": 117,
+    "mart_columns_described": 117
   },
   "source": "data/sample",
   "months": [
@@ -14,11 +14,11 @@
   ],
   "machine": "Darwin arm64, python 3.12.14, duckdb 2.0.1",
   "timings_seconds": {
-    "load_raw_all_months": 0.111,
-    "dbt_build_full_refresh": 3.611,
-    "load_raw_one_new_month": 0.07,
-    "dbt_build_incremental_one_new_month": 2.764,
-    "dbt_build_no_new_data": 2.875
+    "load_raw_all_months": 0.113,
+    "dbt_build_full_refresh": 3.637,
+    "load_raw_one_new_month": 0.069,
+    "dbt_build_incremental_one_new_month": 2.948,
+    "dbt_build_no_new_data": 2.93
   },
   "incremental": {
     "fct_rows_before": 5672,
@@ -133,5 +133,12 @@
       "trips_started": 79,
       "share_pct": 0.71
     }
-  ]
+  ],
+  "shortage": {
+    "shortage_hours": 0,
+    "stations_with_shortage": 0,
+    "station_days_with_shortage": 0,
+    "stations_with_capacity": 505,
+    "top_stations": []
+  }
 }
