@@ -13,7 +13,8 @@ def test_page_renders_fixture_numbers(mini, monkeypatch):
     tiles = {m.label: m.value for m in at.metric}
     assert tiles["Raw rows loaded"] == "22"
     assert tiles["Rides in fct_trips"] == "6"
-    assert tiles["Rows rejected"] == "16"
+    # 16 of 22 is 72.73 percent
+    assert tiles["Rows rejected"] == "16 (72.73%)"
     assert any("Unexplained rows" in md.value and "**0**" in md.value for md in at.markdown)
 
 

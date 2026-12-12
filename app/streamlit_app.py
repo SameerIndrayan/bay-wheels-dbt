@@ -46,7 +46,8 @@ st.write(f"Input: {len(files.frame)} trip file(s), {metrics.source_kind(list(fil
 c1, c2, c3, c4 = st.columns(4)
 c1.metric("Raw rows loaded", f"{raw:,}")
 c2.metric("Rides in fct_trips", f"{fct:,}")
-c3.metric("Rows rejected", f"{rej:,}", f"{100 * rej / raw:.2f}% of raw" if raw else None, delta_color="off")
+# percent sits in the value, a delta arrow would read as change over time
+c3.metric("Rows rejected", f"{rej:,} ({100 * rej / raw:.2f}%)" if raw else "0")
 c4.metric("dbt tests passing", f"{tests['passed']} / {tests['total']}" if tests else "not run")
 st.write(f"Unexplained rows (raw minus fact minus rejected): **{raw - fct - rej}**")
 
