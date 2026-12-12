@@ -91,6 +91,8 @@ The `relationships` test from `fct_trips.start_date` to `dim_weather_day` also c
 
 Natural keys (the codes themselves) are used instead of generated surrogate ids because they are stable and readable.
 
+`fct_station_hour` is a second fact at a coarser grain, one row per station and clock hour, and shares `dim_station`, `dim_date` and `dim_time_of_day` with `fct_trips`. Two facts sharing dimensions is sometimes called a galaxy or constellation schema; the README draws both stars in one diagram.
+
 ## Incremental model
 
 `fct_trips` is `materialized='incremental'`. The first run builds it from everything. On later runs dbt only inserts rows whose `source_file` is not in the table yet:
@@ -281,3 +283,13 @@ The lineage graph on the docs site opens on `+fct_trips+`: the `+` before means 
 `scripts/docs_lineage.py` opens `static_index.html#!/model/model.bay_wheels.fct_trips` in headless Chrome with Playwright, clicks the lineage button, makes it full screen and saves the picture. Before saving it asks the page which nodes it drew (the docs site is an AngularJS app, its `graph` service holds the drawn elements) and exits with an error if they are not the ones `graph_nodes` gives, so a wrong picture is not saved quietly.
 
 `tests/test_docs.py` checks `graph_nodes` on the hand-written manifest (5 nodes for `fct_trips`, and `fct_trips` left out of `+dim_station+`), checks the gap finder on a tiny made-up manifest and catalog, and runs docs generate on the `mini` fixture build: 22 of 22 models described, no gaps, the catalog columns of `fct_trips` equal to what DuckDB's `describe` gives, and 25 nodes in the `fct_trips` graph, the same count the screenshot shows on the full build.
+
+### The README diagrams
+
+The README has two mermaid diagrams, which GitHub draws from text: a flowchart from the download to the page, and the star schema. Diagrams drawn by hand go stale the first time someone adds a model, so `pipeline/diagram.py` reads both back and compares them to things the build writes.
+
+- **Flowchart vs manifest.** Every box inside a subgraph whose id starts with `dbt_` must be a model, seed or source in `manifest.json`, and every one of those must have a box (28 on this project: 4 sources, 2 seeds, 22 models). The solid arrows between them must be exactly the `depends_on` pairs, 27 of them, no more and no fewer. Source ids are written `raw_trips` because mermaid ids cannot contain the dot in `raw.trips`.
+- **Flowchart vs page.** The dotted arrows into the three page boxes (top of the page, Analyses tab, Data quality tab) must be the tables that part of `app/streamlit_app.py` reads. The checker splits the page file at `st.tabs`, `with quality:` and `with analyses:`, collects the `metrics.run(DB, "...")` query names in each part, and pulls the `raw.` and `marts.` table names out of those queries in `app/metrics.py`. The lineage panel adds `manifest.json`, the tests tile adds `run_results.json`.
+- **Star schema vs tests and columns.** Each relationship line must be one `relationships` test, labelled `fact column = dimension key`; the key must be marked `PK` in the dimension and the column `FK` in the fact. The mark on the dimension end is `||` (exactly one) when the fact column has a `not_null` test and `|o` (zero or one) when it does not, which is the case for the two station codes because dockless rides have none. Each listed column and its type must exist in the warehouse, read from DuckDB's `information_schema.columns`.
+
+`python -m pipeline.diagram` prints the counts and every mismatch and exits with an error if there is one; CI runs it after the build on the committed extract. `tests/test_diagram.py` checks it on a small flowchart and star drawn by hand from the hand-written manifest, then removes an arrow, adds a model that does not exist (`int_trips_deduped`, which was in the first design but never built), adds a shortcut arrow, flips a `|o` to `||` and changes a type, and checks each gives exactly one message. It also runs the check on the README against the manifest and warehouse from the `mini` fixture build.

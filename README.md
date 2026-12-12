@@ -27,39 +27,195 @@ Tests: dbt generic tests (unique, not_null, relationships, accepted_values), sin
 
 ## Architecture
 
+Every box in the `dbt_` groups is one node of the dbt manifest (28: 4 sources, 2 seeds, 22 models) and every solid arrow between them is a `ref` or `source` in the SQL. Dotted arrows are what each part of the page reads. `python -m pipeline.diagram` fails when this chart or the star schema below no longer matches `warehouse/target/manifest.json`, the warehouse columns or the queries in `app/`; CI and the tests run it.
+
 ```mermaid
 flowchart LR
-    S3[(Bay Wheels S3<br/>monthly trip zips)] --> DL[extract/download.py<br/>manifest.json]
-    GBFS[(GBFS station feed)] --> DL
-    OM[(Open-Meteo daily weather)] --> DL
-    DL --> LR[extract/load_raw.py]
-    LR --> RAW[(DuckDB raw schema<br/>trips, stations, weather_daily, load_log)]
-    RAW --> STG[staging views<br/>stg_trips, stg_stations, stg_weather]
-    STG --> INT[int_trips_validated<br/>one flag per rule + reject_reason<br/>incremental]
-    INT --> FCT[fct_trips<br/>incremental]
-    INT --> REJ[trip_rejects]
-    INT --> RF[trip_rule_failures]
-    FCT --> FLOW[int_station_hourly_flows]
-    FLOW --> FSH[fct_station_hour<br/>incremental]
-    STG --> DIMS[dim_station, dim_date, dim_time_of_day,<br/>dim_weather_day, dim_rider_type, dim_bike_type]
-    FCT --> DEM[mart_station_demand]
-    DIMS --> DEM
-    FSH --> SHORT[mart_rebalancing_shortage<br/>mart_station_shortage]
-    DIMS --> SHORT
-    FCT --> COH[mart_station_month_activity<br/>mart_station_cohort_retention]
-    FCT --> SEA[mart_daily_trips<br/>mart_rain_lift]
-    DIMS --> SEA
-    FCT --> APP[Streamlit + Plotly page]
-    REJ --> APP
-    DEM --> APP
-    FSH --> APP
-    SHORT --> APP
-    COH --> APP
-    SEA --> APP
-    MAN[(warehouse/target/manifest.json<br/>written by dbt build)] --> APP
+    subgraph extract [extract and load, python]
+        s3[(Bay Wheels S3<br/>monthly trip zips)]
+        gbfs[(GBFS station feed)]
+        meteo[(Open-Meteo daily weather)]
+        download[extract/download.py]
+        download_manifest[(data/raw/manifest.json<br/>url, date, sha256)]
+        load_raw[extract/load_raw.py]
+    end
+    subgraph dbt_raw [raw schema, dbt sources]
+        raw_trips[(raw.trips)]
+        raw_stations[(raw.stations)]
+        raw_weather_daily[(raw.weather_daily)]
+        raw_load_log[(raw.load_log<br/>rows per file)]
+    end
+    subgraph dbt_seeds [seeds]
+        rider_types[/rider_types.csv/]
+        bike_types[/bike_types.csv/]
+    end
+    subgraph dbt_staging [staging, views]
+        stg_trips[stg_trips]
+        stg_stations[stg_stations]
+        stg_weather[stg_weather]
+    end
+    subgraph dbt_intermediate [intermediate]
+        int_trips_validated[int_trips_validated<br/>one flag per rule, reject_reason<br/>incremental]
+        int_station_hourly_flows[int_station_hourly_flows<br/>view]
+    end
+    subgraph dbt_core [marts core, star schema]
+        fct_trips[fct_trips<br/>incremental]
+        fct_station_hour[fct_station_hour<br/>incremental]
+        trip_rejects[trip_rejects]
+        trip_rule_failures[trip_rule_failures]
+        dim_station[dim_station]
+        dim_date[dim_date<br/>generated]
+        dim_time_of_day[dim_time_of_day<br/>generated]
+        dim_weather_day[dim_weather_day]
+        dim_rider_type[dim_rider_type]
+        dim_bike_type[dim_bike_type]
+    end
+    subgraph dbt_analytics [marts analytics, window functions]
+        mart_station_demand[mart_station_demand]
+        mart_rebalancing_shortage[mart_rebalancing_shortage]
+        mart_station_shortage[mart_station_shortage]
+        mart_station_month_activity[mart_station_month_activity]
+        mart_station_cohort_retention[mart_station_cohort_retention]
+        mart_daily_trips[mart_daily_trips]
+        mart_rain_lift[mart_rain_lift]
+    end
+    subgraph target [warehouse/target, written by dbt build]
+        manifest_json[(manifest.json)]
+        run_results_json[(run_results.json)]
+    end
+    subgraph app [Streamlit + Plotly page]
+        page_top[top of the page<br/>tiles, explain this number]
+        tab_analyses[Analyses tab<br/>busiest stations, net flow heatmap,<br/>cohort triangle, daily trips, lineage]
+        tab_quality[Data quality tab<br/>reconciliation per file, rejects by reason,<br/>reason by month, every rule]
+    end
+
+    s3 --> download
+    gbfs --> download
+    meteo --> download
+    download --> download_manifest
+    download --> load_raw
+    load_raw --> raw_trips
+    load_raw --> raw_stations
+    load_raw --> raw_weather_daily
+    load_raw --> raw_load_log
+
+    raw_trips --> stg_trips
+    raw_stations --> stg_stations
+    raw_weather_daily --> stg_weather
+    stg_trips --> int_trips_validated
+    int_trips_validated --> fct_trips
+    int_trips_validated --> trip_rejects
+    int_trips_validated --> trip_rule_failures
+    int_trips_validated --> dim_station
+    stg_stations --> dim_station
+    stg_weather --> dim_weather_day
+    rider_types --> dim_rider_type
+    bike_types --> dim_bike_type
+    fct_trips --> int_station_hourly_flows
+    int_station_hourly_flows --> fct_station_hour
+
+    fct_trips --> mart_station_demand
+    dim_station --> mart_station_demand
+    fct_station_hour --> mart_rebalancing_shortage
+    dim_station --> mart_rebalancing_shortage
+    mart_rebalancing_shortage --> mart_station_shortage
+    dim_station --> mart_station_shortage
+    fct_trips --> mart_station_month_activity
+    mart_station_month_activity --> mart_station_cohort_retention
+    fct_trips --> mart_station_cohort_retention
+    fct_trips --> mart_daily_trips
+    dim_date --> mart_daily_trips
+    dim_weather_day --> mart_daily_trips
+    mart_daily_trips --> mart_rain_lift
+
+    download_manifest -.-> page_top
+    raw_load_log -.-> page_top
+    fct_trips -.-> page_top
+    trip_rejects -.-> page_top
+    run_results_json -.-> page_top
+    mart_station_demand -.-> tab_analyses
+    fct_station_hour -.-> tab_analyses
+    mart_station_shortage -.-> tab_analyses
+    dim_station -.-> tab_analyses
+    dim_time_of_day -.-> tab_analyses
+    mart_station_cohort_retention -.-> tab_analyses
+    mart_daily_trips -.-> tab_analyses
+    manifest_json -.-> tab_analyses
+    raw_load_log -.-> tab_quality
+    fct_trips -.-> tab_quality
+    trip_rejects -.-> tab_quality
+    trip_rule_failures -.-> tab_quality
 ```
 
-Star schema: `fct_trips` has one row per clean ride and foreign keys `start_date -> dim_date` and `dim_weather_day`, `start_hour -> dim_time_of_day`, `start_station_code` and `end_station_code -> dim_station`, `rider_type -> dim_rider_type`, `bike_type -> dim_bike_type`. Every key is checked with a dbt `relationships` test. `fct_station_hour` is a second fact at a coarser grain, one row per station and clock hour, with `station_code -> dim_station`, `flow_date -> dim_date` and `hour_of_day -> dim_time_of_day`.
+`dim_date` and `dim_time_of_day` read no table, they are generated with `range()`. `raw.load_log` feeds no model, only the reconciliation test and the page. `mart_rain_lift` is not on the page; its numbers are in [docs/findings.md](docs/findings.md).
+
+### Star schema
+
+Two facts at two grains share the dimensions. Each line is one dbt `relationships` test, labelled fact column = dimension key; only the keys and a few measures are listed, with the types DuckDB gives them.
+
+```mermaid
+erDiagram
+    dim_date ||--o{ fct_trips : "start_date = date_day"
+    dim_weather_day ||--o{ fct_trips : "start_date = weather_date"
+    dim_time_of_day ||--o{ fct_trips : "start_hour = hour"
+    dim_station |o--o{ fct_trips : "start_station_code = station_code"
+    dim_station |o--o{ fct_trips : "end_station_code = station_code"
+    dim_rider_type ||--o{ fct_trips : "rider_type = rider_type"
+    dim_bike_type ||--o{ fct_trips : "bike_type = bike_type"
+    dim_station ||--o{ fct_station_hour : "station_code = station_code"
+    dim_date ||--o{ fct_station_hour : "flow_date = date_day"
+    dim_time_of_day ||--o{ fct_station_hour : "hour_of_day = hour"
+    fct_trips {
+        varchar ride_id PK
+        date start_date FK
+        bigint start_hour FK
+        varchar start_station_code FK
+        varchar end_station_code FK
+        varchar rider_type FK
+        varchar bike_type FK
+        double duration_seconds
+        double distance_km
+    }
+    fct_station_hour {
+        varchar station_code FK
+        timestamp hour_start
+        date flow_date FK
+        bigint hour_of_day FK
+        integer trips_out
+        integer trips_in
+        integer net_flow
+    }
+    dim_date {
+        date date_day PK
+        varchar day_name
+        boolean is_weekend
+    }
+    dim_weather_day {
+        date weather_date PK
+        double precipitation_mm
+        boolean is_rain_day
+    }
+    dim_time_of_day {
+        integer hour PK
+        varchar part_of_day
+        varchar commute_peak
+    }
+    dim_station {
+        varchar station_code PK
+        varchar station_name
+        integer capacity
+    }
+    dim_rider_type {
+        varchar rider_type PK
+        varchar rider_type_label
+    }
+    dim_bike_type {
+        varchar bike_type PK
+        boolean is_electric
+    }
+```
+
+`fct_trips` has one row per clean ride, `fct_station_hour` one row per station and clock hour with a trip out or in. Station codes are optional on a ride (dockless starts and ends have none), so those two links are drawn zero or one; every other key has a `not_null` test and is drawn exactly one. A filled key that is missing from its dimension fails the `relationships` test, which skips nulls.
 
 ## Results
 
@@ -258,6 +414,7 @@ python -m bench.readme_numbers   # every benchmark number in this README still m
 python -m quality.dq_report   # writes docs/dq_report.md from warehouse/bay_wheels.duckdb
 python -m quality.findings    # writes docs/findings.md, --check tells you if it still matches the warehouse
 python -m pipeline.docs       # dbt docs site in warehouse/target_docs, open static_index.html
+python -m pipeline.diagram    # the two diagrams above still match the manifest, columns and page queries
 
 # the page
 streamlit run app/streamlit_app.py
