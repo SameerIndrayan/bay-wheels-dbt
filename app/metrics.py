@@ -68,6 +68,35 @@ QUERIES = {
         left join marts.mart_station_demand d on d.station_code = p.station_code
         left join marts.mart_station_shortage s on s.station_code = p.station_code
         order by d.demand_rank nulls last, s.shortage_rank, p.station_code, t.hour""",
+    "cohort_triangle": """
+        -- one row per cohort and month since its first month, months after the last month in the data have no row
+        select
+            strftime(cohort_month, '%Y-%m')    as cohort,
+            months_since_first,
+            strftime(activity_month, '%Y-%m') as activity_month,
+            cohort_stations,
+            active_stations,
+            share_active,
+            rides,
+            member_rides,
+            casual_rides,
+            member_share,                       -- null when no station of the cohort had a ride that month
+            first_month_member_share
+        from marts.mart_station_cohort_retention
+        order by cohort_month, months_since_first""",
+    "daily_trips": """
+        -- every calendar day from the first to the last clean trip, a day with no trip is a row with 0
+        select
+            date_day,
+            day_type,
+            trips,
+            member_trips,
+            trips_ma28,                         -- null until the window holds 28 days
+            precipitation_mm,
+            weather_type,
+            weather_type = 'rain' as is_rain_day  -- over 2 mm in dim_weather_day
+        from marts.mart_daily_trips
+        order by date_day""",
     "loaded_files": """
         select source_file, row_count, loaded_at from raw.load_log where kind = 'trips' order by source_file""",
 }

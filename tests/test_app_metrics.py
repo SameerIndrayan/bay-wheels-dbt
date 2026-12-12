@@ -87,3 +87,53 @@ def test_net_flow_picks_shortage_stations_outside_the_top(short):
     assert q(0, 5) == ["TS-S"]  # ts-b is rank 2 but has 0 shortage hours so it is not picked
     assert q(1, 0) == ["TS-S"]
     assert q(2, 0) == ["TS-S", "TS-B"]
+
+
+COHORT = Path(__file__).parent / "fixtures" / "cohort"
+SEASON = Path(__file__).parent / "fixtures" / "seasonality"
+
+
+@pytest.fixture(scope="module")
+def coh(tmp_path_factory):
+    # cohort fixture, ts-a ts-b ts-c from january, ts-n new in february, ts-z new in march, files up to april
+    d = tmp_path_factory.mktemp("cohort_app")
+    run_pipeline(COHORT, str(d / "c.duckdb"), full_refresh=True, target_path=d / "target")
+    return Warehouse(d / "c.duckdb")
+
+
+@pytest.fixture(scope="module")
+def sea(tmp_path_factory):
+    # seasonality fixture, 38 days with rain on jan 16 jan 20 and feb 6
+    d = tmp_path_factory.mktemp("season_app")
+    run_pipeline(SEASON, str(d / "s.duckdb"), full_refresh=True, target_path=d / "target")
+    return Warehouse(d / "s.duckdb")
+
+
+def test_cohort_triangle_query_by_hand(coh):
+    m = metrics.run(str(coh.path), "cohort_triangle")
+    assert "mart_station_cohort_retention" in m.sql
+    got = [(r.cohort, r.months_since_first, r.activity_month, r.active_stations, r.cohort_stations, round(r.share_active, 4), r.rides)
+           for r in m.frame.itertuples()]
+    assert got == [
+        ("2024-01", 0, "2024-01", 3, 3, 1.0, 4),  # a b c, q1 to q4
+        ("2024-01", 1, "2024-02", 1, 3, 0.3333, 2),  # only a
+        ("2024-01", 2, "2024-03", 2, 3, 0.6667, 2),  # a and c
+        ("2024-01", 3, "2024-04", 2, 3, 0.6667, 3),  # a and b
+        ("2024-02", 0, "2024-02", 1, 1, 1.0, 3),  # ts-n
+        ("2024-02", 1, "2024-03", 0, 1, 0.0, 0),  # ts-n quiet in march, a row with 0 not a missing row
+        ("2024-02", 2, "2024-04", 1, 1, 1.0, 2),
+        ("2024-03", 0, "2024-03", 1, 1, 1.0, 1),  # ts-z
+        ("2024-03", 1, "2024-04", 0, 1, 0.0, 0),
+    ]
+    # member share is empty where the cohort had no ride, not 0
+    assert m.frame.member_share.isna().tolist() == [False] * 5 + [True] + [False] * 2 + [True]
+
+
+def test_daily_trips_query_by_hand(sea):
+    f = metrics.run(str(sea.path), "daily_trips").frame
+    assert (len(f), int(f.trips.sum())) == (38, 72)
+    assert f.trips_ma28.isna().sum() == 27  # jan 1 to jan 27 have no full window
+    assert round(f.trips_ma28[f.date_day == "2024-01-28"].iloc[0], 6) == round(53 / 28, 6)
+    rain = f[f.is_rain_day]
+    assert [(str(r.date_day.date()), r.trips) for r in rain.itertuples()] == [("2024-01-16", 1), ("2024-01-20", 0), ("2024-02-06", 1)]
+    assert list(f[f.weather_type == "light"].date_day.dt.strftime("%m-%d")) == ["01-23"]  # light rain is not marked

@@ -115,5 +115,69 @@ else:
                "since midnight is below minus its GBFS docks (mart_rebalancing_shortage). The average can sit near 0 on hours "
                f"where single days drain hard. Chosen: top {top_demand} by starts plus top {top_shortage} by shortage hours.")
 
+st.subheader("Station cohorts")
+st.write("Each station joins the cohort of the first month it had a clean trip. Columns count months since that first month. "
+         "The trip files have no rider id, so stations stand in for riders. A blank cell is a month after the last one in the data.")
+view = st.radio("Show", ["Share of stations still active", "Member share of the cohort's rides"], horizontal=True, key="cohort_view")
+m = metrics.run(DB, "cohort_triangle")
+coh = m.frame
+if coh.empty:
+    st.info("No station cohorts in this warehouse.")
+else:
+    col = "share_active" if view.startswith("Share of stations") else "member_share"
+    coh = coh.assign(label=coh.cohort + " (" + coh.cohort_stations.astype(str) + ")")  # cohort size next to the month
+    rows = list(dict.fromkeys(coh.label))  # cohort order from the query
+    grid = coh.pivot(index="label", columns="months_since_first", values=col).reindex(rows)
+    piv = {c: coh.pivot(index="label", columns="months_since_first", values=c).reindex(rows)
+           for c in ["activity_month", "active_stations", "cohort_stations", "rides", "member_rides"]}
+    seen = piv["cohort_stations"].notna()  # the month is in the data, so nan there means no rides not not yet
+    text = grid.map(lambda v: "" if np.isnan(v) else f"{100 * v:.0f}%").where(grid.notna() | ~seen, "no rides")
+    fig = go.Figure(go.Heatmap(
+        z=grid.values, x=list(grid.columns), y=rows, zmin=0, zmax=1,
+        colorscale=[[0, "#cce3fd"], [0.5, "#519ced"], [1, "#0e3d7e"]],  # one hue, light is low
+        text=text.values, texttemplate="%{text}", textfont={"size": 11},
+        customdata=np.dstack([piv[c].values for c in piv]).astype(object),
+        hovertemplate="cohort %{y}, month +%{x} (%{customdata[0]})<br>%{customdata[1]} of %{customdata[2]} stations active"
+                      "<br>%{customdata[4]} member rides of %{customdata[3]}<extra></extra>",
+        colorbar={"title": "share", "tickformat": ".0%"}, xgap=2, ygap=2, hoverongaps=False, name=col))
+    fig.update_layout(yaxis={"autorange": "reversed", "title": "first month (stations)", "type": "category"},
+                      xaxis={"title": "months since first month", "dtick": 1},
+                      margin={"l": 0, "r": 0, "t": 10, "b": 0}, height=100 + 28 * len(rows))
+    st.plotly_chart(fig, width="stretch", key="cohort_chart")
+    explain(m, "From mart_station_cohort_retention. Cohort month = FIRST_VALUE of a station's active months. Share active = "
+               "stations of the cohort with at least one clean trip that month over the cohort's stations; a month with none "
+               "is 0, not missing. Member share = member rides over all rides at the cohort's stations, a ride between "
+               "two stations of the same cohort counted once. The first cohort holds every station already open when the files start.")
+
+st.subheader("Daily trips and rain")
+st.write("Clean trips started each day, the 28-day moving average and the rain days (over 2 mm in San Francisco) marked on the daily line.")
+m = metrics.run(DB, "daily_trips")
+day = m.frame
+if day.empty:
+    st.info("No daily trips in this warehouse.")
+else:
+    rain = day[day.is_rain_day.fillna(False).astype(bool)]  # no weather row means unknown, not rain
+    fig = go.Figure()
+    fig.add_trace(go.Scatter(x=day.date_day, y=day.trips, mode="lines", name="trips per day",
+                             line={"color": "#9dc8f7", "width": 1.5},  # light step, the average is the main line
+                             customdata=day[["day_type", "weather_type"]].fillna("no weather").values,
+                             hovertemplate="%{x|%a %d %b %Y}<br>%{y:,} trips, %{customdata[0]}, %{customdata[1]}<extra></extra>"))
+    fig.add_trace(go.Scatter(x=day.date_day, y=day.trips_ma28, mode="lines", name="28-day average",
+                             line={"color": "#1757ac", "width": 2.5}, connectgaps=False,  # null for the first 27 days
+                             hovertemplate="%{x|%d %b %Y}<br>28-day average %{y:,.0f}<extra></extra>"))
+    fig.add_trace(go.Scatter(x=rain.date_day, y=rain.trips, mode="markers", name="rain day (over 2 mm)",
+                             marker={"color": "#f47230", "size": 8, "line": {"color": "white", "width": 1.5}},
+                             customdata=rain[["precipitation_mm"]].values,
+                             hovertemplate="%{x|%a %d %b %Y}<br>%{y:,} trips, %{customdata[0]:.1f} mm rain<extra></extra>"))
+    fig.update_layout(yaxis={"title": "clean trips started", "rangemode": "tozero"}, xaxis={"title": ""},
+                      legend={"orientation": "h", "y": 1.02, "yanchor": "bottom", "x": 0},
+                      margin={"l": 0, "r": 0, "t": 30, "b": 0}, height=380)
+    st.plotly_chart(fig, width="stretch", key="daily_chart")
+    full = day.trips_ma28.notna().sum()
+    explain(m, "From mart_daily_trips. The series runs on a date spine from dim_date, so a day with no trip is 0 and the "
+               "28-day average is AVG() OVER (ORDER BY day ROWS BETWEEN 27 PRECEDING AND CURRENT ROW) over 28 calendar days. "
+               f"It stays empty until the window is full, {full} of {len(day)} days have one. Rain is one Open-Meteo point "
+               "in San Francisco; mart_rain_lift compares rain days with dry days of the same month and weekday type.")
+
 with st.expander("Loaded files"):
     st.dataframe(files.frame, hide_index=True)
