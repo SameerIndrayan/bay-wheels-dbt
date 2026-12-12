@@ -1,0 +1,174 @@
+version: 2
+
+models:
+  - name: fct_trips
+    description: star schema fact table, one row per clean ride. built incrementally, one source month at a time.
+    columns:
+      - name: ride_id
+        description: bay wheels ride id, the grain of the table
+        tests: [unique, not_null]
+      - name: start_date
+        description: local date the ride started, joins to dim_date
+        tests:
+          - not_null
+          - relationships:
+              arguments: {to: ref('dim_date'), field: date_day}
+      - name: start_hour
+        description: local hour 0 to 23 the ride started
+        tests: [not_null]
+      - name: started_at
+        description: local start time
+        tests: [not_null]
+      - name: ended_at
+        description: local end time
+        tests: [not_null]
+      - name: duration_seconds
+        description: ride length in seconds, between 60 and 86400 after cleaning
+        tests: [not_null]
+      - name: distance_km
+        description: straight line distance start to end in km, not the route ridden
+      - name: start_station_code
+        description: start station, null for a dockless start, joins to dim_station
+        tests:
+          - relationships:
+              arguments: {to: ref('dim_station'), field: station_code}
+      - name: end_station_code
+        description: end station, null for a dockless end, joins to dim_station
+        tests:
+          - relationships:
+              arguments: {to: ref('dim_station'), field: station_code}
+      - name: rider_type
+        description: member or casual, joins to dim_rider_type
+        tests:
+          - not_null
+          - relationships:
+              arguments: {to: ref('dim_rider_type'), field: rider_type}
+      - name: bike_type
+        description: classic_bike or electric_bike, joins to dim_bike_type
+        tests:
+          - not_null
+          - relationships:
+              arguments: {to: ref('dim_bike_type'), field: bike_type}
+      - name: is_dockless_start
+        description: true when the ride did not start at a station
+      - name: is_dockless_end
+        description: true when the ride did not end at a station
+      - name: start_lat
+        description: start latitude
+      - name: start_lon
+        description: start longitude
+      - name: end_lat
+        description: end latitude
+      - name: end_lon
+        description: end longitude
+      - name: source_file
+        description: trip file the ride came from, also the unit of incremental loading
+        tests: [not_null]
+      - name: source_month
+        description: first day of the month the source file covers
+        tests: [not_null]
+
+  - name: trip_rejects
+    description: raw trip lines left out of fct_trips, one row per line with the first rule it failed
+    columns:
+      - name: ride_id
+        description: ride id as published, may repeat for duplicates
+      - name: reject_reason
+        description: first failing cleaning rule
+        tests: [not_null]
+      - name: source_file
+        description: trip file the line came from
+        tests: [not_null]
+      - name: source_month
+        description: month of the source file
+      - name: started_at
+        description: start time, null if it did not parse
+      - name: ended_at
+        description: end time, null if it did not parse
+      - name: duration_seconds
+        description: computed duration
+      - name: start_station_code
+        description: start station code as published
+      - name: end_station_code
+        description: end station code as published
+      - name: rider_type
+        description: member_casual as published
+      - name: bike_type
+        description: rideable_type as published
+
+  - name: dim_station
+    description: one row per station code, from the gbfs snapshot plus retired codes still seen in 2024 trips
+    columns:
+      - name: station_code
+        description: short code like SF-G10-2, the key trips use
+        tests: [unique, not_null]
+      - name: station_name
+        description: current feed name or the latest name seen in trips
+        tests: [not_null]
+      - name: gbfs_station_id
+        description: uuid in the gbfs feed, null if not in today's feed
+      - name: lat
+        description: latitude from the feed
+      - name: lon
+        description: longitude from the feed
+      - name: capacity
+        description: docks today from the feed, null for retired codes
+      - name: region_id
+        description: gbfs region id
+      - name: in_current_feed
+        description: true when the station is in today's gbfs snapshot
+      - name: first_trip_at
+        description: first clean trip at this station in the loaded months
+      - name: last_trip_at
+        description: last clean trip at this station in the loaded months
+
+  - name: dim_date
+    description: calendar from var date_start to var date_end
+    columns:
+      - name: date_day
+        description: calendar day, the key
+        tests: [unique, not_null]
+      - name: year
+        description: calendar year
+      - name: month
+        description: month number 1 to 12
+      - name: month_start
+        description: first day of the month
+      - name: week_start
+        description: monday of the week
+      - name: iso_day_of_week
+        description: 1 monday to 7 sunday
+      - name: day_name
+        description: weekday name
+      - name: is_weekend
+        description: saturday or sunday
+
+  - name: dim_rider_type
+    description: member and casual
+    columns:
+      - name: rider_type
+        description: key
+        tests:
+          - unique
+          - not_null
+          - accepted_values:
+              arguments: {values: [member, casual]}
+      - name: rider_type_label
+        description: display label
+      - name: description
+        description: what the rider type means
+
+  - name: dim_bike_type
+    description: classic and electric bikes
+    columns:
+      - name: bike_type
+        description: key
+        tests:
+          - unique
+          - not_null
+          - accepted_values:
+              arguments: {values: [classic_bike, electric_bike]}
+      - name: bike_type_label
+        description: display label
+      - name: is_electric
+        description: true for e-bikes

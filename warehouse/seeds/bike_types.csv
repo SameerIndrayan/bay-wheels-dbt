@@ -1,0 +1,3 @@
+bike_type,bike_type_label,is_electric
+classic_bike,Classic,false
+electric_bike,E-bike,true

@@ -1,0 +1,21 @@
+version: 2
+
+seeds:
+  - name: rider_types
+    description: the two rider types published in member_casual, with labels
+    columns:
+      - name: rider_type
+        description: value as it appears in the trip files
+      - name: rider_type_label
+        description: display label
+      - name: description
+        description: what the rider type means
+  - name: bike_types
+    description: the two bike types published in rideable_type, with labels
+    columns:
+      - name: bike_type
+        description: value as it appears in the trip files
+      - name: bike_type_label
+        description: display label
+      - name: is_electric
+        description: true for e-bikes
