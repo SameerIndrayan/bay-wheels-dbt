@@ -1,0 +1,8 @@
+bay_wheels:
+  target: dev
+  outputs:
+    dev:
+      type: duckdb
+      # the python runner sets BAY_WHEELS_DB to an absolute path, default assumes you run from the repo root
+      path: "{{ env_var('BAY_WHEELS_DB', 'warehouse/bay_wheels.duckdb') }}"
+      threads: 4

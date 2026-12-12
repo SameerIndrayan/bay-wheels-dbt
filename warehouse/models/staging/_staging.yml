@@ -1,0 +1,78 @@
+version: 2
+
+models:
+  - name: stg_trips
+    description: raw trips with types applied and columns renamed, one row per raw line (duplicates and bad rows still here)
+    columns:
+      - name: ride_id
+        description: bay wheels ride id, null if the file had a blank
+      - name: bike_type
+        description: classic_bike or electric_bike as published
+      - name: started_at
+        description: ride start, local pacific time, null if it did not parse
+      - name: ended_at
+        description: ride end, local pacific time, null if it did not parse
+      - name: start_station_code
+        description: short station code like SF-G10-2, null for a dockless start
+      - name: start_station_name
+        description: station name as written in the trip file
+      - name: end_station_code
+        description: short station code of the end station, null for a dockless end
+      - name: end_station_name
+        description: end station name as written in the trip file
+      - name: start_lat
+        description: start latitude
+      - name: start_lon
+        description: start longitude
+      - name: end_lat
+        description: end latitude, null when the bike was never docked or locked
+      - name: end_lon
+        description: end longitude
+      - name: rider_type
+        description: member or casual
+      - name: duration_seconds
+        description: ended_at minus started_at in seconds, can be negative in bad rows
+      - name: source_file
+        description: file the row came from
+        tests: [not_null]
+      - name: source_month
+        description: first day of the month the source file covers
+        tests: [not_null]
+      - name: loaded_at
+        description: load time of the raw row
+
+  - name: stg_stations
+    description: gbfs station snapshot, one row per station that has a short code
+    columns:
+      - name: station_code
+        description: short code used by the trip files
+        tests: [unique, not_null]
+      - name: gbfs_station_id
+        description: uuid from the gbfs feed
+      - name: station_name
+        description: current station name
+      - name: lat
+        description: latitude
+      - name: lon
+        description: longitude
+      - name: capacity
+        description: number of docks today, a snapshot not a 2024 value
+      - name: region_id
+        description: gbfs region id
+      - name: source_file
+        description: file the row came from
+
+  - name: stg_weather
+    description: daily san francisco weather from open-meteo
+    columns:
+      - name: weather_date
+        description: local calendar day
+        tests: [unique, not_null]
+      - name: temp_max_c
+        description: daily max temperature in celsius
+      - name: temp_min_c
+        description: daily min temperature in celsius
+      - name: precipitation_mm
+        description: daily total precipitation in mm
+      - name: wind_max_kmh
+        description: daily max wind speed at 10 m in km/h

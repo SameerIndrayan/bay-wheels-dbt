@@ -1,0 +1,38 @@
+name: bay_wheels
+version: "0.1.0"
+config-version: 2
+profile: bay_wheels
+
+model-paths: ["models"]
+test-paths: ["tests"]
+macro-paths: ["macros"]
+seed-paths: ["seeds"]
+analysis-paths: ["analyses"]
+target-path: "target"
+clean-targets: ["target", "dbt_packages"]
+
+vars:
+  # bay area bounding box used by the outside_bay_area rule
+  bay_lat_min: 36.9
+  bay_lat_max: 38.2
+  bay_lon_min: -123.1
+  bay_lon_max: -121.5
+  # calendar covered by dim_date
+  date_start: "2024-01-01"
+  date_end: "2024-12-31"
+
+models:
+  bay_wheels:
+    staging:
+      +schema: staging
+      +materialized: view
+    intermediate:
+      +schema: intermediate
+      +materialized: view
+    marts:
+      +schema: marts
+      +materialized: table
+
+seeds:
+  bay_wheels:
+    +schema: marts

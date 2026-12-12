@@ -1,0 +1,22 @@
+version: 2
+
+sources:
+  - name: raw
+    description: files loaded unchanged by extract/load_raw.py, every column is text
+    schema: raw
+    tables:
+      - name: trips
+        description: one row per line of a monthly bay wheels trip file, all columns varchar
+        columns:
+          - name: ride_id
+            description: id published by bay wheels, meant to be unique per ride
+          - name: _source_file
+            description: file the row came from, for example 202406-baywheels-tripdata.csv.zip
+          - name: _loaded_at
+            description: when load_raw.py inserted the row
+      - name: stations
+        description: the gbfs station_information document stored as one json row
+      - name: weather_daily
+        description: the open-meteo daily response stored as one json row
+      - name: load_log
+        description: one row per loaded file with its row count, used by the reconciliation test
