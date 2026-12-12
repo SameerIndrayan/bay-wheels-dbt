@@ -8,14 +8,19 @@ models:
         description: bay wheels ride id, the grain of the table
         tests: [unique, not_null]
       - name: start_date
-        description: local date the ride started, joins to dim_date
+        description: local date the ride started, joins to dim_date and dim_weather_day
         tests:
           - not_null
           - relationships:
               arguments: {to: ref('dim_date'), field: date_day}
+          - relationships:
+              arguments: {to: ref('dim_weather_day'), field: weather_date}
       - name: start_hour
-        description: local hour 0 to 23 the ride started
-        tests: [not_null]
+        description: local hour 0 to 23 the ride started, joins to dim_time_of_day
+        tests:
+          - not_null
+          - relationships:
+              arguments: {to: ref('dim_time_of_day'), field: hour}
       - name: started_at
         description: local start time
         tests: [not_null]
@@ -177,6 +182,52 @@ models:
         description: weekday name
       - name: is_weekend
         description: saturday or sunday
+
+  - name: dim_time_of_day
+    description: one row per local hour of the day, 24 rows
+    columns:
+      - name: hour
+        description: hour 0 to 23, the key
+        tests: [unique, not_null]
+      - name: hour_label
+        description: hour as text like 08:00
+        tests: [not_null]
+      - name: part_of_day
+        description: night 22 to 5, morning 6 to 11, afternoon 12 to 16, evening 17 to 21
+        tests:
+          - not_null
+          - accepted_values:
+              arguments: {values: [night, morning, afternoon, evening]}
+      - name: commute_peak
+        description: am_peak for 7 to 9, pm_peak for 16 to 18, null otherwise. picked from the weekday starts by hour in 2024
+        tests:
+          - accepted_values:
+              arguments: {values: [am_peak, pm_peak]}
+      - name: is_commute_peak
+        description: true for the six commute peak hours. it says nothing about the weekday, join dim_date.is_weekend for that
+        tests: [not_null]
+
+  - name: dim_weather_day
+    description: daily san francisco weather from open-meteo with a rain day flag, one row per day
+    columns:
+      - name: weather_date
+        description: local calendar day, the key
+        tests: [unique, not_null]
+      - name: temp_max_c
+        description: daily max temperature in celsius
+      - name: temp_min_c
+        description: daily min temperature in celsius
+      - name: precipitation_mm
+        description: daily total precipitation in mm
+      - name: wind_max_kmh
+        description: daily max wind speed at 10 m in km/h
+      - name: is_rain_day
+        description: true when precipitation_mm is over var rain_mm_threshold (2 mm), null when there is no reading
+      - name: weather_type
+        description: dry for 0 mm, light for over 0 up to 2 mm, rain for over 2 mm
+        tests:
+          - accepted_values:
+              arguments: {values: [dry, light, rain]}
 
   - name: dim_rider_type
     description: member and casual

@@ -76,10 +76,14 @@ A window function computes a value for each row using other rows, without collap
 
 A star schema has one **fact** table in the middle (things that happened, here rides) and **dimension** tables around it (descriptions: stations, dates, rider types, bike types). The fact holds keys that point to the dimensions. Analysts join the fact to whichever dimensions they need.
 
-- `fct_trips`: one row per clean ride (the "grain"). Keys: `start_date`, `start_station_code`, `end_station_code`, `rider_type`, `bike_type`. Measures: `duration_seconds`, `distance_km` (straight-line, haversine formula).
+- `fct_trips`: one row per clean ride (the "grain"). Keys: `start_date`, `start_hour`, `start_station_code`, `end_station_code`, `rider_type`, `bike_type`. Measures: `duration_seconds`, `distance_km` (straight-line, haversine formula).
 - `dim_station`: one row per station code. Built from the GBFS feed plus any code seen in trips that the feed no longer lists, so every key in the fact has a match.
 - `dim_date`: one row per day of 2024, with weekday and weekend flags.
+- `dim_time_of_day`: 24 rows, one per start hour. `part_of_day` is night (22 to 5), morning (6 to 11), afternoon (12 to 16) or evening (17 to 21). `commute_peak` is am_peak for 7 to 9 and pm_peak for 16 to 18. Those hours were picked by counting weekday starts per hour in 2024: starts jump from 45,901 at 6 to 119,401 at 7 and peak at 218,062 at 8, then fall to 104,709 at 10; in the afternoon they rise from 147,485 at 15 to 208,329 at 16, peak at 285,104 at 17 and drop to 159,554 at 19. The flag is about the hour only, so a Saturday 8 am ride is also flagged; join `dim_date.is_weekend` to keep weekday commutes.
+- `dim_weather_day`: one row per day of Open-Meteo weather for San Francisco. `is_rain_day` is true when precipitation is over 2 mm (the dbt var `rain_mm_threshold`), so a day with a light drizzle is not counted as rainy. `weather_type` splits days into dry (0 mm), light (over 0 up to 2 mm) and rain (over 2 mm), so a later rain vs dry comparison can leave the in-between days out instead of lumping them with dry days. In 2024: 265 dry, 43 light, 58 rain.
 - `dim_rider_type`, `dim_bike_type`: from seed CSVs.
+
+The `relationships` test from `fct_trips.start_date` to `dim_weather_day` also checks the weather download: if a day with rides were missing from the weather file, the build would fail instead of silently dropping that day from a weather join.
 
 Natural keys (the codes themselves) are used instead of generated surrogate ids because they are stable and readable.
 
@@ -99,7 +103,7 @@ So adding January 2025 only processes January 2025. `unique_key='ride_id'` with 
 
 - **Generic dbt tests** in the `.yml` files: `unique` and `not_null` on every key, `relationships` (every key in the fact exists in its dimension), `accepted_values` (rider type is member or casual).
 - **Singular dbt tests** in `warehouse/tests/`: a SQL query that should return zero rows. If it returns rows, the test fails and those rows are the evidence. Four check that no impossible trip reaches the fact table. `assert_raw_reconciles` checks, per source file, raw rows = fact rows + rejected rows. `assert_station_demand_shares_sum_to_one` checks the window function maths. `assert_rule_failures_match_rejects` checks, per source file, that the first-reason rows in `trip_rule_failures` equal `trip_rejects` and that its row count equals the sum of `rules_failed`.
-- **pytest** in `tests/`: runs the whole pipeline on `tests/fixtures/mini/`, 22 made-up trips each built to hit one rule, and compares results with answers worked out by hand (for example 0.01 degree of latitude is 1.112 km). It also tests the download manifest, the loader's handling of new columns, the incremental logic on the real extract, and the Streamlit page.
+- **pytest** in `tests/`: runs the whole pipeline on `tests/fixtures/mini/`, 22 made-up trips each built to hit one rule, and compares results with answers worked out by hand (for example 0.01 degree of latitude is 1.112 km, and 2024-01-03 with 6.2 mm of rain is a rain day while 2024-01-02 with 0 mm is dry). It also tests the download manifest, the loader's handling of new columns, the incremental logic on the real extract, and the Streamlit page.
 
 ## The data-quality report
 

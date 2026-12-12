@@ -120,3 +120,47 @@ def test_null_flags_are_not_counted_as_failures(mini):
 def test_clean_rows_break_no_rule(mini):
     assert mini.q("select count(*) from intermediate.int_trips_validated where reject_reason is null and rules_failed > 0") == [(0,)]
     assert mini.q("select count(*) from intermediate.int_trips_validated where reject_reason is not null and rules_failed = 0") == [(0,)]
+
+
+def test_dim_weather_day_rain_flag(mini):
+    got = mini.q("""select weather_date::varchar, precipitation_mm, is_rain_day, weather_type
+                    from marts.dim_weather_day order by 1""")
+    # 6.2 mm on jan 3 is over the 2 mm cut, jan 2 had none
+    assert got == [("2024-01-02", 0.0, False, "dry"), ("2024-01-03", 6.2, True, "rain")]
+
+
+def test_trips_by_rain_day(mini):
+    got = mini.q("""select w.is_rain_day, count(*) from marts.fct_trips f
+                    join marts.dim_weather_day w on w.weather_date = f.start_date group by 1 order by 1""")
+    # c1 c2 c3 start on jan 2, c4 c5 c6 on jan 3
+    assert got == [(False, 3), (True, 3)]
+
+
+def test_dim_time_of_day_hours(mini):
+    assert mini.q("select count(*), min(hour), max(hour), count(*) filter (where is_commute_peak) from marts.dim_time_of_day") == [(24, 0, 23, 6)]
+    got = mini.q("""select hour, hour_label, part_of_day, commute_peak, is_commute_peak
+                    from marts.dim_time_of_day where hour in (0, 6, 7, 9, 10, 12, 16, 18, 19, 21, 22) order by 1""")
+    # edges of each band worked out from the case statements
+    assert got == [
+        (0, "00:00", "night", None, False),
+        (6, "06:00", "morning", None, False),
+        (7, "07:00", "morning", "am_peak", True),
+        (9, "09:00", "morning", "am_peak", True),
+        (10, "10:00", "morning", None, False),
+        (12, "12:00", "afternoon", None, False),
+        (16, "16:00", "afternoon", "pm_peak", True),
+        (18, "18:00", "evening", "pm_peak", True),
+        (19, "19:00", "evening", None, False),
+        (21, "21:00", "evening", None, False),
+        (22, "22:00", "night", None, False),
+    ]
+
+
+def test_trips_by_time_of_day(mini):
+    got = mini.q("""select f.ride_id, t.part_of_day, t.commute_peak from marts.fct_trips f
+                    join marts.dim_time_of_day t on t.hour = f.start_hour order by 1""")
+    # c1 08:00 c2 08:30 c3 09:00 c6 08:05 am peak, c4 17:00 pm peak, c5 12:00 midday
+    assert got == [
+        ("C1", "morning", "am_peak"), ("C2", "morning", "am_peak"), ("C3", "morning", "am_peak"),
+        ("C4", "evening", "pm_peak"), ("C5", "afternoon", None), ("C6", "morning", "am_peak"),
+    ]
