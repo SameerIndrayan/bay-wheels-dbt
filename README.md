@@ -4,6 +4,8 @@
 
 A dbt project on DuckDB that loads the public Bay Wheels bike-share trip files for 2024, cleans them with stated rules, and models them into a tested star schema. A small Streamlit page with Plotly charts shows the results and the SQL behind each number.
 
+Current release: 1.0.0 (2026-12-12). [CHANGELOG.md](CHANGELOG.md) lists what is in it and its measured results.
+
 ![Streamlit page built from the full 2024 files](docs/img/app_overview.png)
 
 ![The Analyses tab section by section, then the Data quality tab](docs/img/tabs.gif)
@@ -417,6 +419,8 @@ python -m quality.dq_report   # writes docs/dq_report.md from warehouse/bay_whee
 python -m quality.findings    # writes docs/findings.md, --check tells you if it still matches the warehouse
 python -m pipeline.docs       # dbt docs site in warehouse/target_docs, open static_index.html
 python -m pipeline.diagram    # the two diagrams above still match the manifest, columns and page queries
+python -m pipeline.changelog  # every merged pull request is in CHANGELOG.md, the badge points at ci.yml
+python -m pipeline.release    # version fields match the newest changelog heading, its results match the benchmark json
 
 # the page
 streamlit run app/streamlit_app.py
@@ -437,7 +441,7 @@ python scripts/screenshot.py
 - **Incremental is not automatically fast.** Making `int_trips_validated` incremental cut a new month's `dbt build` from 5.08 s to 4.57 s in a single run, less than I expected, and in the 3-round rerun a build with no new data still takes 4.62 s against 5.00 s for a new month. On this size of data most of the time is dbt start-up, the tests and the marts rebuilt as tables, so the benchmark needed a no-op run to show that.
 - **Window functions need a complete series.** A 28-day moving average with `ROWS BETWEEN 27 PRECEDING` is only 28 days if every day has a row, so it runs on a date spine. The running net flow is a sum, so missing station hours count as zero and it stays exact.
 - **A plain comparison mixes causes.** Rain days have 46.5% fewer trips than dry days, but most rain falls in the quiet months; comparing within month and weekday type gives 37.4%.
-- **Docs drift unless something checks them.** The README numbers, both diagrams, the dbt column descriptions (17 were missing) and the changelog are each checked by a script that fails CI when they no longer match the code or the data.
+- **Docs drift unless something checks them.** The README numbers, both diagrams, the dbt column descriptions (17 were missing), the changelog and the release entry are each checked by a script that fails CI when they no longer match the code or the data.
 
 ## Next steps
 

@@ -8,6 +8,21 @@ Each line names the pull request it came from, except the foundation, which was 
 
 First release: the full 2024 warehouse, its analyses, the page and the checks behind every number in the README.
 
+### Measured results
+
+From the full 2024 files (12 monthly trip files retrieved 2026-12-11), `bench/results_2024_full.json`, Darwin arm64, Python 3.12.14, DuckDB 2.0.1. `python -m pipeline.release` checks each line against that file and the CI extract line against `bench/results_sample.json`.
+
+- Rows: 3,353,269 raw, 3,297,278 in `fct_trips`, 55,991 rejected (1.67%), 0 unexplained.
+- Largest reject reason: under_60_seconds, 44,133 rows (1.316% of raw). Dockless starts kept, not rejected: 163,140.
+- dbt tests: 120 of 120 pass on the full build. Mart columns described: 160 of 160.
+- `dbt build` (median of 3 rounds): full refresh 8.54 s, one new month 5.00 s (41% less, 216,360 trips inserted), no new file 4.62 s (0 rows inserted).
+- Incremental vs full refresh: 0 of 3,353,269 validated rows differ.
+- Busiest start station: Market St at Steuart St, 38,807 clean trips (1.24% of station starts).
+- Rebalancing shortage: 683 station hours at 46 of 544 stations with a known capacity.
+- Station cohorts: 554 stations in the 2024-01 cohort, 99.46% still active 3 months later.
+- Rain: 37.4% fewer trips on rain days than dry days of the same month and weekday type, against 46.5% in a plain comparison.
+- CI extract (1 in 50): 11,892 raw, 11,706 kept, 186 rejected, 0 unexplained.
+
 ### Foundation (committed to main on 2026-12-11)
 
 - `python -m extract.download` downloads the 2024 Bay Wheels trip zips, the GBFS station feed and Open-Meteo daily weather and writes a `manifest.json` with URL, retrieval date, size and sha256 for each file. A 1-in-50 hash sample of May and June 2024 plus stations and weather is committed in `data/sample` so everything runs offline.
@@ -38,6 +53,7 @@ First release: the full 2024 warehouse, its analyses, the page and the checks be
 - `python -m pipeline.docs` builds the dbt docs site into `warehouse/target_docs/` and checks every built column is described; the 17 columns `int_trips_validated` passes through from staging now have descriptions. `python scripts/docs_lineage.py` captures the docs lineage graph of `fct_trips` with headless Chrome into `docs/img/dbt_docs_lineage_fct_trips.png` and checks the 25 drawn nodes against the manifest. (#32)
 - The README architecture chart now draws every dbt model, seed and source (28 nodes, 27 refs) and what each part of the page reads, and a new star schema diagram shows both facts and their 6 dimensions. `python -m pipeline.diagram` (run in CI and the tests) fails when either no longer matches `manifest.json`, the warehouse column types or the page queries. (#34)
 - The README has a CI badge linking to the GitHub Actions workflow and short What I learned and Next steps sections. This changelog now has a version heading per release and names the pull request behind each line. `python -m pipeline.changelog` (run in CI and the tests) fails when a merged pull request is missing from it, a version heading is malformed or out of order, or the badge does not point at a workflow that runs on push and pull_request. (#35)
+- Release 1.0.0: `pyproject.toml` and `warehouse/dbt_project.yml` are at version 1.0.0 and this entry lists the measured results. `python -m pipeline.release` (run in CI and the tests) fails when the two version fields and the newest changelog heading disagree, when a results line no longer matches `bench/results_2024_full.json`, or when a `v1.0.0` tag on the commit being checked holds another version. (#36)
 
 ### Changed
 

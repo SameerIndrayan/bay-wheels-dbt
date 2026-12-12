@@ -16,7 +16,7 @@ Project type: dbt-analytics-pipeline
 ## Architecture
 data-pipeline; UI: single-page-visualization; stack: Python 3, dbt-core, dbt-duckdb, DuckDB (local file warehouse; no cloud warehouse used), SQL with window functions (RANK, LAG, SUM OVER, NTILE, FIRST_VALUE), Streamlit, Plotly, pandas (only for the UI layer), requests, pytest, GitHub Actions (optional, runs dbt build on a small sample)
 
-The README architecture and star schema diagrams are checked against the dbt manifest by `pipeline/diagram.py`.
+The README architecture and star schema diagrams are checked against the dbt manifest by `pipeline/diagram.py`. The version in `pyproject.toml` and `warehouse/dbt_project.yml`, the newest changelog release and its measured results are checked against each other and the benchmark json by `pipeline/release.py`.
 
 ## Modules
 - extract/download.py: fetches monthly zips, station JSON and weather JSON, writes a manifest.json with source URL, retrieval date, byte size and sha256 for each file
@@ -27,6 +27,9 @@ The README architecture and star schema diagrams are checked against the dbt man
 - dbt analyses with window functions: station_demand_rank, rebalancing_shortage (running net flow with SUM OVER and the worst hour per station), station_cohort_retention (first_value cohort month per station, months since first trip, member vs casual share), seasonality (28-day moving average and year-over-year-style month index, rain vs dry day lift)
 - dbt tests: generic unique, not_null, relationships, accepted_values plus custom singular tests for impossible trips (negative duration, over 24 hours, under 60 seconds, end before start, coordinates outside the Bay Area box, start equals end station with under 2 minutes) and a reconciliation test that raw rows = fct rows + rejected rows
 - quality/dq_report.py: builds rejected-row counts by reason and month from the rejects table and writes docs/dq_report.md
+- quality/findings.py: writes docs/findings.md with the query behind every number, --check compares it with the warehouse
+- pipeline/run.py: load plus dbt build in one command; bench/benchmark.py: timings and counts into bench/results_*.json
+- pipeline/docs.py, pipeline/diagram.py, pipeline/changelog.py, pipeline/release.py: checks that the dbt docs, README diagrams, changelog and release entry still match the code and data
 - app/streamlit_app.py: Plotly charts for the four analyses, a lineage view per mart read from dbt manifest.json, the data-quality table, an 'explain this number' panel showing the SQL and the row counts behind each metric, and CSV export of each chart's data
 - docs/HOW_IT_WORKS.md: plain explanation of ELT, layers, star schema, incremental logic and each test, written for a data science student
 - docs/findings.md: one short written finding per analysis, with the numbers copied from the model output
