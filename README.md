@@ -19,9 +19,9 @@ ELT, in three steps:
 3. **Transform** (dbt, `warehouse/`):
    - `staging`: types, names, timestamps parsed; JSON documents unnested into rows.
    - `intermediate`: `int_trips_validated` gives each row one boolean per cleaning rule, a single `reject_reason` (the first rule it fails in a fixed order) and `rules_failed`, how many rules it fails. Duplicate ride ids are found with `ROW_NUMBER() OVER (PARTITION BY ride_id ...)`. `int_station_hourly_flows` counts clean trips out and in per station, clock hour and source month.
-   - `marts`: `fct_trips` (incremental, one source month at a time), `fct_station_hour` (trips out, trips in and net flow per station and clock hour, also incremental by source month), `trip_rejects`, `trip_rule_failures` (every rule a rejected row fails, one row per row and rule), `dim_station`, `dim_date`, `dim_time_of_day` (hour, part of day, commute peak), `dim_weather_day` (daily weather, rain day over 2 mm), `dim_rider_type`, `dim_bike_type`, and two analyses: `mart_station_demand` (RANK, share, running share with `SUM() OVER`, NTILE quartiles) and the rebalancing shortage pair, `mart_rebalancing_shortage` (running net flow per station and day with `SUM() OVER (PARTITION BY station, day ORDER BY hour)`, flagged when the drain since midnight is more than the station's docks) and `mart_station_shortage` (worst hour per station with ROW_NUMBER, shortage hours ranked with RANK), and the station cohort pair, `mart_station_month_activity` (each station's first month with a clean trip via FIRST_VALUE, the gap since its last active month via LAG) and `mart_station_cohort_retention` (the cohort triangle: share of each cohort's stations still active k months later and the member vs casual share of their rides).
+   - `marts`: `fct_trips` (incremental, one source month at a time), `fct_station_hour` (trips out, trips in and net flow per station and clock hour, also incremental by source month), `trip_rejects`, `trip_rule_failures` (every rule a rejected row fails, one row per row and rule), `dim_station`, `dim_date`, `dim_time_of_day` (hour, part of day, commute peak), `dim_weather_day` (daily weather, rain day over 2 mm), `dim_rider_type`, `dim_bike_type`, and two analyses: `mart_station_demand` (RANK, share, running share with `SUM() OVER`, NTILE quartiles) and the rebalancing shortage pair, `mart_rebalancing_shortage` (running net flow per station and day with `SUM() OVER (PARTITION BY station, day ORDER BY hour)`, flagged when the drain since midnight is more than the station's docks) and `mart_station_shortage` (worst hour per station with ROW_NUMBER, shortage hours ranked with RANK), and the station cohort pair, `mart_station_month_activity` (each station's first month with a clean trip via FIRST_VALUE, the gap since its last active month via LAG) and `mart_station_cohort_retention` (the cohort triangle: share of each cohort's stations still active k months later and the member vs casual share of their rides), and the seasonality pair, `mart_daily_trips` (one row per calendar day with a 28-day moving average, `AVG() OVER (ORDER BY day ROWS BETWEEN 27 PRECEDING AND CURRENT ROW)`, and a month index against the yearly daily mean) and `mart_rain_lift` (rain vs dry days inside the same month and weekday type).
 
-Tests: dbt generic tests (unique, not_null, relationships, accepted_values), singular tests for impossible trips (bad durations, end before start, points outside the Bay Area box, instant round trips), a reconciliation test, a window-function check that each station's running net flow at its last hour of a month equals that month's trips in minus out, a check that every station cohort is whole in its own month and the cohorts add up to every station in the fact, and pytest checks against a hand-written fixture whose expected outputs are worked out on paper in [tests/fixtures/README.md](tests/fixtures/README.md).
+Tests: dbt generic tests (unique, not_null, relationships, accepted_values), singular tests for impossible trips (bad durations, end before start, points outside the Bay Area box, instant round trips), a reconciliation test, a window-function check that each station's running net flow at its last hour of a month equals that month's trips in minus out, a check that every station cohort is whole in its own month and the cohorts add up to every station in the fact, a check that the daily series has every day and every trip and that its 28-day average matches the same mean worked out with a date range join, and pytest checks against a hand-written fixture whose expected outputs are worked out on paper in [tests/fixtures/README.md](tests/fixtures/README.md).
 
 ## Architecture
 
@@ -45,6 +45,8 @@ flowchart LR
     FSH --> SHORT[mart_rebalancing_shortage<br/>mart_station_shortage]
     DIMS --> SHORT
     FCT --> COH[mart_station_month_activity<br/>mart_station_cohort_retention]
+    FCT --> SEA[mart_daily_trips<br/>mart_rain_lift]
+    DIMS --> SEA
     FCT --> APP[Streamlit + Plotly page]
     REJ --> APP
     DEM --> APP
@@ -62,8 +64,8 @@ Produced by `python -m bench.benchmark --src data/raw --out bench/results_2024_f
 | Rows in `fct_trips` | 3,297,278 |
 | Rows rejected | 55,991 (1.67%) |
 | Unexplained rows (raw - fact - rejected) | 0 |
-| dbt tests passing on the full build | 110 of 110 |
-| Mart columns with a description | 137 of 137 |
+| dbt tests passing on the full build | 120 of 120 |
+| Mart columns with a description | 160 of 160 |
 | Dockless starts kept (no station id, flagged not rejected) | 163,140 |
 
 Rejected rows by reason (first failing rule):
@@ -98,17 +100,17 @@ Run times (seconds, one run each, so treat them as rough):
 
 | Step | Seconds |
 |---|---|
-| Load all 12 files into raw | 5.04 |
-| `dbt build --full-refresh` (models + 110 tests) | 6.14 |
-| Load one new month (December) | 0.59 |
-| `dbt build` incremental, one new month (216,360 trips and 137,242 new station hours inserted) | 4.60 |
-| `dbt build` with no new file (0 rows inserted) | 4.36 |
+| Load all 12 files into raw | 5.45 |
+| `dbt build --full-refresh` (models + 120 tests) | 7.09 |
+| Load one new month (December) | 0.62 |
+| `dbt build` incremental, one new month (216,360 trips and 137,242 new station hours inserted) | 5.21 |
+| `dbt build` with no new file (0 rows inserted) | 5.04 |
 
-The incremental build ends with the same `fct_trips` row count as the full refresh, and `fct_station_hour` matches the full refresh row for row. It is only about 25% faster here because the validation view still reads all raw rows to find duplicate ride ids, and because most of the time is dbt start-up and tests. Making that step incremental is on the [roadmap](docs/ROADMAP.md).
+The incremental build ends with the same `fct_trips` row count as the full refresh, and `fct_station_hour` matches the full refresh row for row. It is only about a quarter faster here because the validation view still reads all raw rows to find duplicate ride ids, and because most of the time is dbt start-up and tests. Making that step incremental is on the [roadmap](docs/ROADMAP.md).
 
 Busiest start stations in 2024: Market St at Steuart St (38,807 clean trips started, 1.24% of all station starts), San Francisco Caltrain Station - Townsend St (32,006), Powell St BART North (29,467). Demand is spread out: the top station holds just over 1% of starts.
 
-Time of day and weather, from the two newer dimensions: the six commute peak hours (7 to 9 and 16 to 18, picked from weekday starts by hour) hold 1,229,852 of 2,469,008 weekday rides, 49.8%. Open-Meteo has 58 rain days (over 2 mm) in 2024, 43 days with lighter rain and 265 dry days. Rain days average 5,284 clean rides against 9,710 on other days, but most rain falls in winter, so this raw gap mixes weather with season; the seasonality mart on the roadmap compares within month and weekday type.
+Time of day and weather, from the two newer dimensions: the six commute peak hours (7 to 9 and 16 to 18, picked from weekday starts by hour) hold 1,229,852 of 2,469,008 weekday rides, 49.8%. Open-Meteo has 58 rain days (over 2 mm) in 2024, 43 days with lighter rain and 265 dry days. Rain days average 5,284 clean rides against 9,710 on other days, but most rain falls in winter, so this raw gap mixes weather with season; the seasonality marts below take them apart.
 
 Station hours, from `fct_station_hour`: 1,804,538 station-hour rows across 585 stations hold 3,134,138 station starts and 3,096,066 station ends (the gap is dockless rides, which have a station on one side only). A trip counts as out in the hour it started and in at the hour it was docked; 596,107 station-to-station trips cross an hour mark and land in two different hours. 102 station hours get trips from two monthly files, all within a day of a month boundary: 72 on the 30th or 31st, mostly late evening, because the later month's file also publishes rides that started before midnight, and 30 on the 1st. That is why adding December rebuilt 137,248 station hours but added only 137,242 new ones: 6 hours on the evening of 30 November (18:00 to 23:00) already held November-file trips and got December-file trips too. The largest one-hour drain is the temporary Outside Lands festival station on 9 August 2024 at 22:00, 248 trips out and 2 in.
 
@@ -147,6 +149,36 @@ Station cohorts, from `mart_station_cohort_retention`: the trip files have no ri
 | 2024-12 | 1 | not yet | not yet | not yet | 85.71% | not yet |
 
 "Not yet" means the month is after December 2024, so there is no row; 0% means the month is in the data and no station of the cohort had a trip. The January cohort stays almost whole all year (534 of 554 still active in December, 96.39%), and its member share rises from 74.99% to 79.87% in December. The small later cohorts are a mix of real new stations, event stations and recodes: the August cohort is the Outside Lands festival station and the Emeryville Depot, gone after one month; one of the October stations is the Hardly Strictly Bluegrass festival station; and the April and May cohorts (for example West Crissy Field, Junipero Serra Blvd at Ocean Ave, Great Highway at Judah St) start with mostly casual rides, 28.27% and 31.18% members, and reach 42.11% and 51.05% three months later. Some "new" codes are the same dock renamed, for example `Sf-Z17` until June and `SF-Z17` from July, both Alemany Blvd at Ocean Ave, so a cohort here counts station codes, not physical docks. 17 of the 6,710 station months come after at least one quiet month.
+
+Seasonality and rain, from `mart_daily_trips` and `mart_rain_lift`. The month index is a month's mean daily trips over the mean for the whole year (9,009.0 a day, 3,297,278 clean trips over 366 days); it reads 0.67 in January and climbs to 1.34 in October before falling to 0.96 in November and 0.77 in December:
+
+| Month | Jan | Feb | Mar | Apr | May | Jun | Jul | Aug | Sep | Oct | Nov | Dec |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| Mean daily trips | 5,997 | 6,944 | 7,895 | 8,768 | 9,339 | 9,982 | 9,933 | 10,476 | 11,040 | 12,074 | 8,624 | 6,979 |
+| Month index | 0.666 | 0.771 | 0.876 | 0.973 | 1.037 | 1.108 | 1.103 | 1.163 | 1.225 | 1.340 | 0.957 | 0.775 |
+
+The 28-day moving average is lowest on 28 January (5,889 a day, its first full window) and highest on 24 October (12,218).
+
+Rain days (over 2 mm) average 5,284 trips and dry days (0 mm) 9,883, so a plain comparison says rain costs 46.5% of the day's rides. But 53 of the 58 rain days fall in January to March, November and December, the quiet months. Comparing each rain day only with dry days of the same month and weekday type, and weighting each month and day type by its rain days, rain days have 37.4% fewer trips than dry days. So roughly 9 of the 46.5 points in the plain gap are season, not rain. All 58 rain days have dry days to compare with, in 14 month and day type cells, and the lift is negative in all 14:
+
+| Cell | Rain days | Dry days | Mean trips, rain | Mean trips, dry | Lift |
+|---|---|---|---|---|---|
+| Jan weekday | 8 | 9 | 4,819 | 7,127 | -32.4% |
+| Jan weekend | 4 | 3 | 3,412 | 6,654 | -48.7% |
+| Feb weekday | 8 | 7 | 5,833 | 8,382 | -30.4% |
+| Feb weekend | 4 | 4 | 3,496 | 8,010 | -56.4% |
+| Mar weekday | 7 | 11 | 6,739 | 9,513 | -29.2% |
+| Mar weekend | 4 | 3 | 5,269 | 8,335 | -36.8% |
+| Apr weekday | 1 | 16 | 4,853 | 9,492 | -48.9% |
+| Apr weekend | 2 | 5 | 5,441 | 8,652 | -37.1% |
+| May weekend | 1 | 7 | 3,955 | 8,172 | -51.6% |
+| Oct weekday | 1 | 20 | 11,929 | 12,256 | -2.7% |
+| Nov weekday | 6 | 12 | 6,280 | 9,687 | -35.2% |
+| Nov weekend | 1 | 5 | 7,097 | 8,826 | -19.6% |
+| Dec weekday | 6 | 13 | 4,936 | 8,400 | -41.2% |
+| Dec weekend | 5 | 3 | 3,867 | 8,426 | -54.1% |
+
+Rain hurts weekends more than weekdays: -46.6% on the 21 weekend rain days against -32.6% on the 37 weekday rain days, which fits commuters riding anyway and leisure rides being dropped. Many cells hold one to four rain days, so single cells are noisy (the one October rain day lost only 2.7%); the weighted total is the number to quote.
 
 One finding from the cleaning: the 44 duplicate ride ids are rides that cross midnight on the last day of a month. They appear in both monthly files, once with milliseconds and once without, so counting the files naively double counts them.
 
@@ -190,6 +222,7 @@ streamlit run app/streamlit_app.py
 - `fct_station_hour` only has hours with at least one trip; an hour with no trips at a station has no row. The running net flow treats those hours as zero, which is exact for a sum but means a chart over every hour has to fill the gaps. Net flow counts trips only, Bay Wheels staff moving bikes by van are not in the files.
 - The shortage rule uses today's GBFS capacity and assumes nothing about how many bikes a station held at midnight, so it only finds hours where a refill was certain. It does not see e-bikes locked beside a full station or docks out of service.
 - A station cohort follows a station code. Codes are renamed and stations moved, so a code change looks like one station leaving and a new one joining; the January cohort is left-censored, it holds every station already open when the files start.
-- So far station demand, hourly station flows, rebalancing shortages and station cohorts are modelled; weather seasonality is planned in [docs/ROADMAP.md](docs/ROADMAP.md).
+- The rain lift uses one daily weather point in San Francisco and does not know when in the day it rained; 2 mm that falls at 4 am counts the same as 2 mm at 5 pm. Public holidays are not marked, so 25 December (2,146 trips, dry) sits in the December weekday dry average and makes rain look a little less costly there. The month index compares months inside one year only, with a single year there is no year over year comparison.
+- Station demand, hourly station flows, rebalancing shortages, station cohorts and weather seasonality are modelled; the Streamlit charts for them are on the [roadmap](docs/ROADMAP.md).
 
 Data: Bay Wheels trip data is provided under the Bay Wheels System Data License Agreement; weather data by Open-Meteo under CC BY 4.0. This project is not affiliated with Lyft or Bay Wheels.

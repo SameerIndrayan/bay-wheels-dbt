@@ -1,11 +1,11 @@
 {
   "tests": {
-    "tests_total": 110,
-    "tests_passed": 110
+    "tests_total": 120,
+    "tests_passed": 120
   },
   "docs": {
-    "mart_columns": 137,
-    "mart_columns_described": 137
+    "mart_columns": 160,
+    "mart_columns_described": 160
   },
   "source": "data/raw",
   "months": [
@@ -24,11 +24,11 @@
   ],
   "machine": "Darwin arm64, python 3.12.14, duckdb 2.0.1",
   "timings_seconds": {
-    "load_raw_all_months": 5.041,
-    "dbt_build_full_refresh": 6.139,
-    "load_raw_one_new_month": 0.588,
-    "dbt_build_incremental_one_new_month": 4.601,
-    "dbt_build_no_new_data": 4.363
+    "load_raw_all_months": 5.446,
+    "dbt_build_full_refresh": 7.093,
+    "load_raw_one_new_month": 0.615,
+    "dbt_build_incremental_one_new_month": 5.212,
+    "dbt_build_no_new_data": 5.041
   },
   "incremental": {
     "fct_rows_before": 3080918,
@@ -391,5 +391,105 @@
         "member_share_m3": null
       }
     ]
+  },
+  "seasonality": {
+    "days": 366,
+    "months": [
+      {
+        "month": "2024-01",
+        "days": 31,
+        "avg_daily_trips": 5997.1,
+        "month_index": 0.6657
+      },
+      {
+        "month": "2024-02",
+        "days": 29,
+        "avg_daily_trips": 6943.7,
+        "month_index": 0.7708
+      },
+      {
+        "month": "2024-03",
+        "days": 31,
+        "avg_daily_trips": 7894.6,
+        "month_index": 0.8763
+      },
+      {
+        "month": "2024-04",
+        "days": 30,
+        "avg_daily_trips": 8768.4,
+        "month_index": 0.9733
+      },
+      {
+        "month": "2024-05",
+        "days": 31,
+        "avg_daily_trips": 9339.4,
+        "month_index": 1.0367
+      },
+      {
+        "month": "2024-06",
+        "days": 30,
+        "avg_daily_trips": 9982.0,
+        "month_index": 1.108
+      },
+      {
+        "month": "2024-07",
+        "days": 31,
+        "avg_daily_trips": 9932.8,
+        "month_index": 1.1026
+      },
+      {
+        "month": "2024-08",
+        "days": 31,
+        "avg_daily_trips": 10476.3,
+        "month_index": 1.1629
+      },
+      {
+        "month": "2024-09",
+        "days": 30,
+        "avg_daily_trips": 11039.8,
+        "month_index": 1.2254
+      },
+      {
+        "month": "2024-10",
+        "days": 31,
+        "avg_daily_trips": 12073.8,
+        "month_index": 1.3402
+      },
+      {
+        "month": "2024-11",
+        "days": 30,
+        "avg_daily_trips": 8624.0,
+        "month_index": 0.9573
+      },
+      {
+        "month": "2024-12",
+        "days": 31,
+        "avg_daily_trips": 6979.0,
+        "month_index": 0.7747
+      }
+    ],
+    "ma28_low": "2024-01-28 5889.4",
+    "ma28_high": "2024-10-24 12217.5",
+    "rain_days": 58,
+    "dry_days": 265,
+    "light_days": 43,
+    "rain_avg_trips": 5283.6034,
+    "dry_avg_trips": 9883.1585,
+    "raw_rain_lift": -0.4654,
+    "cells_with_lift": 14,
+    "cells_with_negative_lift": 14,
+    "rain_days_matched": 58,
+    "rain_days_without_dry_match": 0,
+    "within_month_and_day_type_rain_lift": -0.3738,
+    "within_month_rain_lift_by_day_type": {
+      "weekday": {
+        "rain_days": 37,
+        "lift": -0.3255
+      },
+      "weekend": {
+        "rain_days": 21,
+        "lift": -0.4658
+      }
+    }
   }
 }
