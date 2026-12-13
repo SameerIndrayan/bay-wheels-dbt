@@ -417,6 +417,7 @@ python -m bench.benchmark --src data/raw --repeat 3 --out bench/results_2024_ful
 python -m bench.readme_numbers   # every benchmark number in this README still matches the json
 python -m quality.dq_report   # writes docs/dq_report.md from warehouse/bay_wheels.duckdb
 python -m quality.findings    # writes docs/findings.md, --check tells you if it still matches the warehouse
+python -m quality.worked_example --check  # docs/WORKED_EXAMPLE.md still matches a build of the 22-row fixture
 python -m pipeline.docs       # dbt docs site in warehouse/target_docs, open static_index.html
 python -m pipeline.diagram    # the two diagrams above still match the manifest, columns and page queries
 python -m pipeline.changelog  # every merged pull request is in CHANGELOG.md, the badge points at ci.yml
@@ -433,6 +434,8 @@ python scripts/screenshot.py
 `pipeline.run` writes `warehouse/bay_wheels.duckdb`. To use dbt directly: `cd warehouse && BAY_WHEELS_DB=$PWD/bay_wheels.duckdb dbt build --profiles-dir .`
 
 [docs/HOW_IT_WORKS.md](docs/HOW_IT_WORKS.md) explains the layers, the star schema, the incremental logic and every test.
+
+[docs/WORKED_EXAMPLE.md](docs/WORKED_EXAMPLE.md) follows 22 hand-written rows through the whole method (reject reasons, the reconciliation, one haversine distance, the station ranking window functions and a running net flow) so every number can be checked with a pencil. `python -m quality.worked_example --check` rebuilds them and fails if the doc is out of date.
 
 ## What I learned
 

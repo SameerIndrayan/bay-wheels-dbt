@@ -1,6 +1,6 @@
 # How it works
 
-Written for someone who knows Python, pandas and SQL basics but has not used dbt or built a warehouse.
+Written for someone who knows Python, pandas and SQL basics but has not used dbt or built a warehouse. To see the whole method on 22 rows you can check by hand, start with [WORKED_EXAMPLE.md](WORKED_EXAMPLE.md).
 
 ## ELT, not ETL
 
@@ -232,6 +232,10 @@ Some numbers are worked out from two query results rather than read straight fro
 The rain lift inside month and weekday type pools the cells by weighting each cell with its rain days: the sum of rain days times the rain-day mean over the sum of rain days times the dry-day mean, minus 1. That is the same as asking "if each rain day had been a dry day of its own month and day type, how many trips would it have had", and comparing the totals.
 
 `tests/test_findings.py` runs the queries on the shortage, cohort and seasonality fixtures and on the 22-row mini fixture and compares them with the hand tables in `tests/fixtures/README.md` (for example the mini fixture has 5 station starts, 3 of them at TS-A, so the busiest station holds 60%). It also checks that every query is printed in the file and that `--check` fails after a number is changed by hand.
+
+## The worked example
+
+[WORKED_EXAMPLE.md](WORKED_EXAMPLE.md) walks the 22-row mini fixture through every step with the arithmetic written out. Its prose is written by hand, but its tables are not typed: `quality/worked_example.py` builds the fixture in a temp folder, runs one query per table and prints them as markdown, and `--check` exits with 1 if any of the six tables is not in the doc word for word. `tests/test_worked_example.py` runs that check on the `mini` build the other tests use, shows that a changed count is caught, and redoes the haversine, the demand shares and the TS-A running sums in plain Python.
 
 ## The page
 
