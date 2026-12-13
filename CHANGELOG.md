@@ -4,6 +4,10 @@ Each line names the pull request it came from, except the foundation, which was 
 
 ## [Unreleased]
 
+### Added
+
+- `docs/WORKED_EXAMPLE.md`, linked from the README: the 22-row test fixture followed from raw rows to reject reasons, the reconciliation, one haversine distance, the station demand window functions and a running net flow, with the arithmetic written out. `python -m quality.worked_example --check` fails if its tables no longer match a build. (#42)
+
 ### Changed
 
 - `quality/findings.py` is split: the named queries now live in `quality/findings_sql.py` and the text code uses small helpers per section. `docs/findings.md` comes out byte for byte the same and `--query` and `--check` work as before. (#41)
