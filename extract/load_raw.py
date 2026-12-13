@@ -48,11 +48,13 @@ def load_trip_file(con, path: Path, loaded_at: dt.datetime) -> int:
     exists = con.execute("select count(*) from information_schema.tables where table_schema='raw' and table_name='trips'").fetchone()[0]
     if not exists:
         con.execute("create table raw.trips as select *, ''::varchar as _source_file, null::timestamp as _loaded_at from _incoming limit 0")
-    have = {r[0] for r in con.execute("select column_name from information_schema.columns where table_schema='raw' and table_name='trips'").fetchall()}
+    # lower case because duckdb names ignore case, RIDE_ID and ride_id are one column
+    have = {r[0].lower() for r in con.execute("select column_name from information_schema.columns where table_schema='raw' and table_name='trips'").fetchall()}
     for c in cols:
-        if c not in have:
+        if c.lower() not in have:
             # schema drift: a new column in a later month becomes a new nullable column
             con.execute(f'alter table raw.trips add column "{c}" varchar')
+            have.add(c.lower())
     con.execute("insert into raw.trips by name select *, ? as _source_file, ? as _loaded_at from _incoming", [path.name, loaded_at])
     n = con.execute("select count(*) from _incoming").fetchone()[0]
     con.execute("insert into raw.load_log values (?, 'trips', ?, ?, ?)", [path.name, n, ",".join(cols), loaded_at])

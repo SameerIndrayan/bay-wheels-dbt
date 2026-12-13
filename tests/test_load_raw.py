@@ -86,3 +86,35 @@ def test_real_extract_loads_every_row(tmp_path):
     m = json.loads(open("data/sample/SAMPLE_MANIFEST.json").read())
     expected = {n["file"]: n["rows_kept"] for n in m["sampling"] if n["file"].endswith(".gz")}
     assert {k: v for k, v in report.items() if k.endswith(".gz")} == expected
+
+
+def test_header_that_only_changes_case_lands_in_the_same_columns(tmp_path):
+    write_gz(tmp_path / "202405-baywheels-tripdata.csv.gz", HDR + "A,classic_bike,2024-05-01 08:00:00\n")
+    # same three columns written in upper case, duckdb names are case insensitive so this is not a new column
+    write_gz(tmp_path / "202406-baywheels-tripdata.csv.gz", HDR.upper() + "B,electric_bike,2024-06-01 08:00:00\n")
+    db = tmp_path / "w.duckdb"
+    report = load_raw.load_all(tmp_path, str(db))
+    assert report == {"202405-baywheels-tripdata.csv.gz": 1, "202406-baywheels-tripdata.csv.gz": 1}
+    got = rows(db, "select ride_id, rideable_type, started_at from raw.trips order by ride_id")
+    assert got == [("A", "classic_bike", "2024-05-01 08:00:00"), ("B", "electric_bike", "2024-06-01 08:00:00")]
+    # no extra column was made for the upper case names, 3 trip columns plus _source_file and _loaded_at
+    assert rows(db, "select count(*) from information_schema.columns where table_schema='raw' and table_name='trips'") == [(5,)]
+
+
+def test_mixed_case_header_matches_old_columns_and_adds_new_one(tmp_path):
+    write_gz(tmp_path / "202405-baywheels-tripdata.csv.gz", HDR + "A,classic_bike,x\n")
+    write_gz(tmp_path / "202406-baywheels-tripdata.csv.gz", "Ride_Id,rideable_type,started_at,Is_Equity\nB,classic_bike,y,Y\n")
+    db = tmp_path / "w.duckdb"
+    load_raw.load_all(tmp_path, str(db))
+    # the new column keeps the name as published, the old one is matched whatever its case
+    assert rows(db, "select ride_id, is_equity from raw.trips order by ride_id") == [("A", None), ("B", "Y")]
+
+
+def test_header_only_month_loads_zero_rows_and_is_logged(tmp_path):
+    write_gz(tmp_path / "202405-baywheels-tripdata.csv.gz", HDR + "A,classic_bike,x\n")
+    write_gz(tmp_path / "202406-baywheels-tripdata.csv.gz", HDR)
+    db = tmp_path / "w.duckdb"
+    report = load_raw.load_all(tmp_path, str(db))
+    assert report == {"202405-baywheels-tripdata.csv.gz": 1, "202406-baywheels-tripdata.csv.gz": 0}
+    # logged with 0 rows so a rerun skips it instead of loading it again
+    assert rows(db, "select row_count from raw.load_log where source_file like '202406%'") == [(0,)]
