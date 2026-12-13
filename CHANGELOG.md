@@ -4,6 +4,10 @@ Each line names the pull request it came from, except the foundation, which was 
 
 ## [Unreleased]
 
+### Changed
+
+- `quality/findings.py` is split: the named queries now live in `quality/findings_sql.py` and the text code uses small helpers per section. `docs/findings.md` comes out byte for byte the same and `--query` and `--check` work as before. (#41)
+
 ### Fixed
 
 - `extract/load_raw.py` no longer stops with "column already exists" when a monthly trip file writes its header in a different letter case (for example `RIDE_ID` instead of `ride_id`); the rows go into the existing columns, and a header-only month loads 0 rows and is logged. (#40)

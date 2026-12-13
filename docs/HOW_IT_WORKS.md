@@ -222,7 +222,7 @@ It prints the reconciliation line (raw = fact + rejected + unexplained, where un
 
 ## The findings file
 
-`quality/findings.py` writes [findings.md](findings.md), one short finding for each of the four analyses. Every number in it comes from a named SQL query in the `QUERIES` dict of that file, and the file prints each query under the finding that uses it, so a reader can see exactly which mart and which columns a number came from. Two flags make that checkable:
+`quality/findings.py` writes [findings.md](findings.md), one short finding for each of the four analyses. Every number in it comes from a named SQL query in the `QUERIES` dict in `quality/findings_sql.py`, and the file prints each query under the finding that uses it, so a reader can see exactly which mart and which columns a number came from. `findings.py` itself only turns the query rows into text: one function per section, with small helpers for the parts that change when a run is too short (no shortage hour, no full 28-day window, no rain day with a dry day to compare). Two flags make that checkable:
 
 - `python -m quality.findings --query rain_matched` runs one query and prints its rows, so one number can be checked without reading the rest.
 - `python -m quality.findings --check` builds the text again from the warehouse and exits with 1 if it differs from the committed file, so a number edited by hand or left over from an older build shows up.

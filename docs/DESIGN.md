@@ -28,6 +28,7 @@ The README architecture and star schema diagrams are checked against the dbt man
 - dbt tests: generic unique, not_null, relationships, accepted_values plus custom singular tests for impossible trips (negative duration, over 24 hours, under 60 seconds, end before start, coordinates outside the Bay Area box, start equals end station with under 2 minutes) and a reconciliation test that raw rows = fct rows + rejected rows
 - quality/dq_report.py: builds rejected-row counts by reason and month from the rejects table and writes docs/dq_report.md
 - quality/findings.py: writes docs/findings.md with the query behind every number, --check compares it with the warehouse
+- quality/findings_sql.py: the named queries findings.py runs and prints, kept apart so the text code stays short
 - pipeline/run.py: load plus dbt build in one command; bench/benchmark.py: timings and counts into bench/results_*.json
 - pipeline/docs.py, pipeline/diagram.py, pipeline/changelog.py, pipeline/release.py: checks that the dbt docs, README diagrams, changelog and release entry still match the code and data
 - app/streamlit_app.py: Plotly charts for the four analyses, a lineage view per mart read from dbt manifest.json, the data-quality table, an 'explain this number' panel showing the SQL and the row counts behind each metric, and CSV export of each chart's data

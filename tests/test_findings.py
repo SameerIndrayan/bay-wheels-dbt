@@ -143,3 +143,33 @@ def test_check_and_query_flags(built, tmp_path, capsys):
     capsys.readouterr()
     assert findings.main(["--db", str(db), "--query", "rain_plain"]) == 0
     assert "'plain_lift_pct': -66.7" in capsys.readouterr().out
+
+
+def test_table_helpers():
+    assert findings.md_row(1, "TS-A", "60.0%") == "| 1 | TS-A | 60.0% |"
+    assert findings.table(["Rank", "Station"], ["---:", "---"], [[1, "a"], [2, "b"]]) == [
+        "| Rank | Station |", "|---:|---|", "| 1 | a |", "| 2 | b |"]
+    assert findings.table(["Month"], ["---"], []) == ["| Month |", "|---|"]  # no rows still gives a header
+
+
+def test_member_m3_cell():
+    assert findings.member_m3_cell({"member_m3_pct": 40.0, "active_m3_pct": 50.0}) == "40.0%"
+    assert findings.member_m3_cell({"member_m3_pct": None, "active_m3_pct": 0.0}) == "no rides"  # month in the data, no ride
+    assert findings.member_m3_cell({"member_m3_pct": None, "active_m3_pct": None}) == "not yet"  # month past the data
+
+
+def test_ma28_text():
+    assert findings.ma28_text({"ma28_low": None}) == "and the 28-day moving average has no full window yet."
+    y = {"ma28_low": 1234.0, "ma28_low_day": "2024-01-28", "ma28_high": 9876.0, "ma28_high_day": "2024-09-01"}
+    assert findings.ma28_text(y) == "and the 28-day moving average from 1,234 a day (2024-01-28) to 9,876 (2024-09-01)."
+
+
+def test_short_runs_take_the_empty_branches(built):
+    # cohort fixture: no station drains past its docks, all 5 stations in its gbfs file have a capacity
+    md = findings.render(findings.collect(built["cohort"]))
+    assert "**No station hour ran over capacity** at the 5 stations with a known capacity." in md
+    assert "`python -m quality.findings --query shortage_top`" in md  # the queries are still printed
+    # shortage fixture: 9 trips over 2 days, too short for a 28 day window and no dry day to set a rain day against
+    md = findings.render(findings.collect(built["shortage"]))
+    assert "(9 over 2 days)" in md and "has no full window yet." in md
+    assert "No rain day has a dry day of the same month and weekday type to compare with." in md
