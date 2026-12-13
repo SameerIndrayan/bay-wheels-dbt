@@ -9,7 +9,7 @@ ETL cleans data before it is stored. ELT stores the raw data first, unchanged, a
 Here:
 
 - **E**xtract is `extract/download.py`. It saves the files and a `manifest.json` that says where each file came from, when, how big it was and its sha256 hash (a fingerprint that changes if one byte changes).
-- **L**oad is `extract/load_raw.py`. It puts each file into DuckDB under the `raw` schema without changing any value. Every trip column is stored as text, even dates and numbers, so nothing is lost if a value is malformed. Each row gets `_source_file` (which file it came from) and `_loaded_at`. A `load_log` table counts rows per file.
+- **L**oad is `extract/load_raw.py`. It puts each file into DuckDB under the `raw` schema without changing any value. Every trip column is stored as text, even dates and numbers, so nothing is lost if a value is malformed. Each row gets `_source_file` (which file it came from) and `_loaded_at`. A `load_log` table counts rows per file. Columns are matched by name, and a name the table has not seen becomes a new text column. DuckDB treats `RIDE_ID` and `ride_id` as the same name, so the loader compares names in lower case: a month whose header only changes letter case goes into the existing columns instead of stopping the load with "column already exists". A month with a header and no rows loads 0 rows and is still logged, so a rerun skips it.
 - **T**ransform is dbt.
 
 ## DuckDB
