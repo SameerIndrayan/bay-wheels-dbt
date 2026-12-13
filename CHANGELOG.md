@@ -6,7 +6,7 @@ Each line names the pull request it came from, except the foundation, which was 
 
 ### Fixed
 
-- `extract/load_raw.py` no longer stops with "column already exists" when a monthly trip file writes its header in a different letter case (for example `RIDE_ID` instead of `ride_id`); the rows go into the existing columns, and a header-only month loads 0 rows and is logged.
+- `extract/load_raw.py` no longer stops with "column already exists" when a monthly trip file writes its header in a different letter case (for example `RIDE_ID` instead of `ride_id`); the rows go into the existing columns, and a header-only month loads 0 rows and is logged. (#40)
 
 ## [1.0.0] - 2026-12-12
 
